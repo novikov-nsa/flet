@@ -71,7 +71,7 @@ class FilePickerService extends FletService {
         // method and the FilePicker.pickFiles() call below. On the gesture
         // path an async gap discards the browser's user activation and the
         // dialog silently never opens. See flet-dev/flet#3710.
-        final result = await FilePicker.pickFiles(
+        final result = await FilePicker.platform.pickFiles(
             dialogTitle: dialogTitle,
             initialDirectory: initialDirectory,
             lockParentWindow: true,
@@ -80,8 +80,7 @@ class FilePickerService extends FletService {
             compressionQuality: compressionQuality,
             allowMultiple: args["allow_multiple"],
             withData: withData,
-            withReadStream: !withData,
-            cancelUploadOnWindowBlur: cancelUploadOnWindowBlur);
+            withReadStream: !withData);
         _files = Map.of(result?.files.asMap() ?? {});
         var pickedFiles = _files.entries.map((file) {
           return FilePickerFile(
@@ -107,7 +106,7 @@ class FilePickerService extends FletService {
           throw Exception(
               "\"file_name\" is required when saving a file on Web.");
         }
-        return await FilePicker.saveFile(
+        return await FilePicker.platform.saveFile(
             dialogTitle: dialogTitle,
             fileName: args["file_name"] != null || !isIOSMobile()
                 ? args["file_name"]
@@ -121,7 +120,7 @@ class FilePickerService extends FletService {
         if (kIsWeb) {
           throw Exception("Get Directory Path dialog is not supported on web.");
         }
-        return await FilePicker.getDirectoryPath(
+        return await FilePicker.platform.getDirectoryPath(
           dialogTitle: dialogTitle,
           initialDirectory: initialDirectory,
           lockParentWindow: true,

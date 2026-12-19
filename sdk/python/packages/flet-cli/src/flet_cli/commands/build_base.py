@@ -182,6 +182,17 @@ class BaseBuildCommand(BaseFlutterCommand):
                 "dist": "linux",
                 "can_be_run_on": ["Linux"],
             },
+            "aurora": {
+                "package_platform": "Aurora",
+                "config_platform": "aurora",
+                "flutter_build_command": "aurora",
+                "status_text": ".rpm for Aurora OS",
+                "outputs": [
+                    "build/aurora/*/aurora-arm/release/RPMS/*.rpm"
+                ],
+                "dist": "aurora",
+                "can_be_run_on": ["Darwin", "Linux", "Windows"],
+            },
             "web": {
                 "package_platform": "Emscripten",
                 "config_platform": "web",

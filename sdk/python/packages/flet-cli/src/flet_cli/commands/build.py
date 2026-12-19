@@ -71,8 +71,24 @@ class Command(BaseBuildCommand):
                 "aab",
                 "ipa",
                 "ios-simulator",
+                "aurora",
             ],
             help="The target platform or type of package to build",
+        )
+        parser.add_argument(
+            "--aurora-home",
+            dest="aurora_home",
+            required=False,
+            help="Directory with Aurora CLI runtime resources "
+            "(default: $FLET_AURORA_HOME or ../flet-aurora next to the Flet "
+            "source checkout).",
+        )
+        parser.add_argument(
+            "--aurora-flutter",
+            dest="aurora_flutter",
+            required=False,
+            help="Path to the flutter-aurora executable "
+            "(default: $FLET_AURORA_FLUTTER or flutter-aurora in PATH).",
         )
         parser.add_argument(
             "-o",
@@ -94,6 +110,16 @@ class Command(BaseBuildCommand):
 
         super().handle(options)
         assert self.target_platform
+        if self.target_platform == "aurora":
+            from flet_cli.commands.aurora_build import run_aurora_build
+
+            self.status = console.status(
+                "[bold blue]Initializing aurora build...",
+                spinner="bouncingBall",
+            )
+            with Live(Group(self.status, self.progress), console=console) as self.live:
+                run_aurora_build(self)
+            return
         self.status = console.status(
             f"[bold blue]Initializing {self.target_platform} build...",
             spinner="bouncingBall",

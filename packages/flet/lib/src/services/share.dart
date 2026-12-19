@@ -30,15 +30,11 @@ class ShareService extends FletService {
               parseBool(args["download_fallback_enabled"], true) ?? true,
           mailToFallbackEnabled:
               parseBool(args["mail_to_fallback_enabled"], true) ?? true,
-          excludedCupertinoActivities: _parseCupertinoActivityTypes(
-              args["excluded_cupertino_activities"]),
         );
       case "share_uri":
         return _share(
           uri: args["uri"],
           sharePositionOrigin: _parseRect(args["share_position_origin"]),
-          excludedCupertinoActivities: _parseCupertinoActivityTypes(
-              args["excluded_cupertino_activities"]),
         );
       case "share_files":
         return _share(
@@ -52,8 +48,6 @@ class ShareService extends FletService {
               parseBool(args["download_fallback_enabled"], true) ?? true,
           mailToFallbackEnabled:
               parseBool(args["mail_to_fallback_enabled"], true) ?? true,
-          excludedCupertinoActivities: _parseCupertinoActivityTypes(
-              args["excluded_cupertino_activities"]),
           fileNameOverrides: _parseFileNameOverrides(args["files"]),
         );
       default:
@@ -71,7 +65,6 @@ class ShareService extends FletService {
     Rect? sharePositionOrigin,
     bool downloadFallbackEnabled = true,
     bool mailToFallbackEnabled = true,
-    List<CupertinoActivityType>? excludedCupertinoActivities,
     List<String>? fileNameOverrides,
   }) async {
     final params = ShareParams(
@@ -84,7 +77,6 @@ class ShareService extends FletService {
         sharePositionOrigin: sharePositionOrigin,
         downloadFallbackEnabled: downloadFallbackEnabled,
         mailToFallbackEnabled: mailToFallbackEnabled,
-        excludedCupertinoActivities: excludedCupertinoActivities,
         fileNameOverrides: fileNameOverrides);
 
     final result = await SharePlus.instance.share(params);
@@ -161,21 +153,6 @@ class ShareService extends FletService {
       final width = parseDouble(value["width"], 0) ?? 0;
       final height = parseDouble(value["height"], 0) ?? 0;
       return Rect.fromLTWH(x, y, width, height);
-    }
-    return null;
-  }
-
-  List<CupertinoActivityType>? _parseCupertinoActivityTypes(dynamic value) {
-    if (value is List) {
-      final types = <CupertinoActivityType>[];
-      for (final v in value) {
-        try {
-          final match = CupertinoActivityType.values
-              .firstWhere((e) => e.name == v || e.value == v);
-          types.add(match);
-        } catch (_) {}
-      }
-      return types.isEmpty ? null : types;
     }
     return null;
   }

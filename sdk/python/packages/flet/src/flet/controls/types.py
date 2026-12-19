@@ -831,6 +831,10 @@ class PagePlatform(Enum):
     """
     Linux desktop environments.
     """
+    AURORA = "aurora"
+    """
+    Aurora OS.
+    """
 
     def is_apple(self) -> bool:
         """
