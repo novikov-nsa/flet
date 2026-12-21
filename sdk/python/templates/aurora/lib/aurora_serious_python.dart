@@ -32,7 +32,13 @@ class SeriousPythonAurora extends SeriousPythonPlatform {
   final String bundleId;
 
   static void registerWith(String bundleId) {
-    final libDir = p.join('/usr/share', bundleId, 'lib');
+    final instance = SeriousPythonAurora(bundleId);
+    String libDir;
+    try {
+      libDir = p.join(instance._resolveBundleDir(), 'lib');
+    } catch (_) {
+      libDir = p.join('/usr/share', bundleId, 'lib');
+    }
     final utilPath = p.join(libDir, 'libutil.so.1');
     if (File(utilPath).existsSync()) {
       _preloadGlobalLibrary(utilPath);
@@ -45,7 +51,7 @@ class SeriousPythonAurora extends SeriousPythonPlatform {
     if (File(bridgePath).existsSync()) {
       DartBridge.open(bridgePath);
     }
-    SeriousPythonPlatform.instance = SeriousPythonAurora(bundleId);
+    SeriousPythonPlatform.instance = instance;
   }
 
   String _resolveBundleDir() {

@@ -337,6 +337,8 @@ def _write_pubspec(cmd, meta: dict[str, Any]) -> None:
                     / "geolocator_aurora"
                 )
             },
+            "geolocator": "14.0.2",
+            "workmanager": "0.5.2",
         },
         "dependency_overrides": {
             "path_provider_platform_interface": "2.1.2",
@@ -393,6 +395,19 @@ def _update_desktop(cmd, meta: dict[str, Any]) -> None:
             lines[i] = f"Name={meta['product_name']}"
         elif line.startswith("Comment="):
             lines[i] = f"Comment={meta['description']}"
+
+    for task_id, task_type in (
+        ("auroraGeofence", "periodic"),
+        ("auroraGeofenceNow", "worker"),
+    ):
+        task_section = f"[X-Task {task_id}]"
+        if not any(line.strip() == task_section for line in lines):
+            lines.extend([
+                "",
+                task_section,
+                f"Type={task_type}",
+                "Permissions=Location;DeviceInfo",
+            ])
 
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 

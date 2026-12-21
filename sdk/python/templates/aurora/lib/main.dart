@@ -5,8 +5,10 @@ import 'dart:ui';
 import 'package:flet/flet.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:geolocator/geolocator.dart' as geo;
 import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart' as path_provider;
+import 'package:workmanager/workmanager.dart';
 import 'package:flutter_web_plugins/url_strategy.dart';
 import 'package:window_manager/window_manager.dart';
 
@@ -43,6 +45,199 @@ String assetsDir = "";
 String appDir = "";
 Map<String, String> environmentVariables = Map.from(Platform.environment);
 
+const String auroraGeofenceTaskName = "auroraGeofence";
+const String auroraGeofenceUniqueName = "aurora_geofence_periodic";
+const String auroraGeofenceNowTaskName = "auroraGeofenceNow";
+const String auroraGeofenceNowUniqueName = "aurora_geofence_now";
+
+Future<void> auroraScheduleLog(String message) async {
+  try {
+    final support = await path_provider.getApplicationSupportDirectory();
+    final dir = Directory(path.join(support.path, "data"));
+    await dir.create(recursive: true);
+    await File(path.join(dir.path, "aurora_geofence.log")).writeAsString(
+      "${DateTime.now().toIso8601String()} dart: $message\n",
+      mode: FileMode.append,
+    );
+  } catch (_) {
+    // Логирование не должно мешать запуску приложения.
+  }
+}
+
+void auroraBackgroundLog(String message) {
+  final dataDir = environmentVariables["FLET_APP_STORAGE_DATA"];
+  if (dataDir != null && dataDir.isNotEmpty) {
+    try {
+      File(path.join(dataDir, "aurora_geofence.log")).writeAsStringSync(
+        "${DateTime.now().toIso8601String()} dart: $message\n",
+        mode: FileMode.append,
+      );
+    } catch (_) {}
+  }
+  if (!isRelease) {
+    print("aurora geofence: $message");
+  }
+}
+
+Future<void> setupAuroraGeofenceTask() async {
+  if (kIsWeb || defaultTargetPlatform != TargetPlatform.aurora) return;
+  try {
+    WidgetsFlutterBinding.ensureInitialized();
+    await Workmanager().initialize(callbackDispatcher);
+  } catch (e) {
+    await auroraScheduleLog("workmanager initialize failed: $e");
+    return;
+  }
+  try {
+    await Workmanager().registerPeriodicTask(
+      auroraGeofenceUniqueName,
+      auroraGeofenceTaskName,
+      frequency: const Duration(minutes: 15),
+      inputData: const <String, dynamic>{"source": "aurora_geofence"},
+    );
+    await auroraScheduleLog(
+        "task registered: $auroraGeofenceTaskName (15 minutes)");
+  } catch (e) {
+    await auroraScheduleLog("periodic task registration failed: $e");
+  }
+  try {
+    await Workmanager().registerOneOffTask(
+      auroraGeofenceNowUniqueName,
+      auroraGeofenceNowTaskName,
+      inputData: const <String, dynamic>{"source": "aurora_geofence_now"},
+    );
+    await auroraScheduleLog("one-off task registered: $auroraGeofenceNowTaskName");
+  } catch (e) {
+    await auroraScheduleLog("one-off task registration failed: $e");
+  }
+}
+
+String _auroraSessionBusAddress() {
+  final fromEnv = Platform.environment["DBUS_SESSION_BUS_ADDRESS"];
+  if (fromEnv != null && fromEnv.isNotEmpty) return fromEnv;
+  final runtimeDir =
+      Platform.environment["XDG_RUNTIME_DIR"] ?? "/run/user/100000";
+  for (final candidate in [
+    "$runtimeDir/dbus/user_bus_socket",
+    "$runtimeDir/bus",
+  ]) {
+    if (File(candidate).existsSync()) {
+      return "unix:path=$candidate";
+    }
+  }
+  return "unix:path=$runtimeDir/dbus/user_bus_socket";
+}
+
+@pragma("vm:entry-point")
+Future<void> callbackDispatcher() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  DartPluginRegistrant.ensureInitialized();
+
+  if (kIsWeb || defaultTargetPlatform != TargetPlatform.aurora) return;
+  try {
+    SeriousPythonAurora.registerWith(auroraBundleId);
+    await prepareApp();
+  } catch (e) {
+    stderr.writeln("aurora geofence background init failed: $e");
+    exit(1);
+  }
+
+  auroraBackgroundLog(
+    "background start task=${Platform.environment["AURORA_TASK_ID"] ?? ""}",
+  );
+  environmentVariables["AURORA_TASK_ID"] =
+      Platform.environment["AURORA_TASK_ID"] ?? "";
+
+  // DBUS_SESSION_BUS_ADDRESS нужен Python-уведомлению. В обычном запуске
+  // он уже есть; для фоновой задачи подстрахуемся известными путями.
+  environmentVariables["DBUS_SESSION_BUS_ADDRESS"] =
+      _auroraSessionBusAddress();
+  final runtimeDir = Platform.environment["XDG_RUNTIME_DIR"];
+  if (runtimeDir != null) {
+    environmentVariables.putIfAbsent("XDG_RUNTIME_DIR", () => runtimeDir);
+  }
+
+  var gotFix = false;
+  var geoError = "";
+  try {
+    final enabled = await geo.Geolocator.isLocationServiceEnabled();
+    if (!enabled) {
+      geoError = "location_service_disabled";
+    } else {
+      final deadline = DateTime.now().add(const Duration(seconds: 50));
+      var attempt = 0;
+      while (DateTime.now().isBefore(deadline)) {
+        attempt += 1;
+        try {
+          final position = await geo.Geolocator.getCurrentPosition(
+            locationSettings: const geo.LocationSettings(
+              accuracy: geo.LocationAccuracy.best,
+              timeLimit: Duration(seconds: 25),
+            ),
+          );
+          final latitude = position.latitude;
+          final longitude = position.longitude;
+          if (latitude.isFinite &&
+              longitude.isFinite &&
+              !(latitude == 0.0 && longitude == 0.0)) {
+            environmentVariables["AURORA_BG_LAT"] =
+                latitude.toStringAsFixed(6);
+            environmentVariables["AURORA_BG_LON"] =
+                longitude.toStringAsFixed(6);
+            environmentVariables["AURORA_BG_ACCURACY"] =
+                position.accuracy.toString();
+            gotFix = true;
+            auroraBackgroundLog("location ok attempt=$attempt");
+            break;
+          }
+          geoError = "empty_fix";
+          auroraBackgroundLog(
+              "location invalid attempt=$attempt lat=$latitude lon=$longitude");
+        } catch (e) {
+          geoError = e.toString();
+          auroraBackgroundLog("location error attempt=$attempt: $e");
+        }
+        if (DateTime.now().isBefore(deadline)) {
+          await Future.delayed(const Duration(seconds: 2));
+        }
+      }
+      if (!gotFix && geoError.isEmpty) geoError = "no_fix";
+    }
+  } catch (e) {
+    geoError = e.toString();
+    auroraBackgroundLog("location exception: $e");
+  }
+  if (!gotFix) {
+    environmentVariables["AURORA_BG_GEO_ERROR"] =
+        geoError.isEmpty ? "no_fix" : geoError;
+  }
+
+  auroraBackgroundLog(
+    "python call start module=aurora_background "
+    "appDir=$appDir outLogFilename=$outLogFilename "
+    "dataDir=${environmentVariables["FLET_APP_STORAGE_DATA"] ?? ""} "
+    "bridge=${environmentVariables["FLET_DART_BRIDGE_PORT"] ?? ""}",
+  );
+  try {
+    final error = await nrt.runPython(
+      moduleName: "aurora_background",
+      appDir: appDir,
+      outLogFilename: outLogFilename,
+      environmentVariables: environmentVariables,
+      args: const <String>[],
+    );
+    auroraBackgroundLog("python call returned: ${error ?? "null"}");
+    if (error != null) {
+      auroraBackgroundLog("python error: $error");
+      exit(1);
+    }
+    exit(0);
+  } catch (e) {
+    auroraBackgroundLog("python run failed: $e");
+    exit(1);
+  }
+}
+
 void main(List<String> args) async {
   // On web the URL strategy must be selected before ANYTHING reads the initial
   // location: FletDeepLinkingBootstrap.install() (below) calls
@@ -64,6 +259,7 @@ void main(List<String> args) async {
 
   if (!kIsWeb && defaultTargetPlatform == TargetPlatform.aurora) {
     SeriousPythonAurora.registerWith(auroraBundleId);
+    unawaited(setupAuroraGeofenceTask());
   }
 
   var devPageUrl = const String.fromEnvironment("FLET_PAGE_URL");

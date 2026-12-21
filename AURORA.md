@@ -83,6 +83,8 @@ The build goes to `<app>/build/aurora_flutter` and the final RPM to
 4. Generates `lib/flet_generated.dart` with the Python module name and the
    Aurora bundle id; writes `pubspec.yaml` with the patched Flet Dart package,
    `path_provider_aurora`, `flet_geolocator_aurora`, `geolocator_aurora`,
+   `workmanager 0.5.2` (Aurora mirror, which brings hosted
+   `workmanager_aurora 1.7.1`),
    `flutter_math_fork` override, `aurora.requiresExclude` and
    `aurora.permissions = [Location]`.
 5. Copies the ARMv7 runtime seed from
@@ -94,6 +96,9 @@ The build goes to `<app>/build/aurora_flutter` and the final RPM to
 7. Lets Aurora Flutter regenerate `aurora/desktop/*.desktop` once so that
    plugin permissions are filled, then applies the human display name
    (`tool.flet.product`), removes the autogen marker and rebuilds the RPM.
+   It also appends `[X-Task auroraGeofence]` (`Type=periodic`) and
+   `[X-Task auroraGeofenceNow]` (`Type=worker`) with
+   `Permissions=Location;DeviceInfo`.
 8. Copies the resulting RPM from
    `build/aurora/*/aurora-arm/release/RPMS/` to `<app>/build/aurora/`.
 
@@ -127,6 +132,22 @@ The build goes to `<app>/build/aurora_flutter` and the final RPM to
   `flet_generated.dart`.
 - The Aurora runtime seed contains Python `flet_geolocator` (the extension
   service) and `jeepney` (used by apps for D-Bus local notifications).
+- `sdk/python/templates/aurora/lib/main.dart` — registers Workmanager periodic
+  (15 minutes) and one-off tasks on Aurora, defines the `callbackDispatcher`
+  entry point, obtains coordinates through `geolocator_aurora`, and runs the
+  embedded Python `aurora_background` module (if the app supplies it) through
+  SeriousPython. `native_runtime.dart` now notices
+  `SeriousPython.runProgram` startup errors instead of leaving its exit
+  completer pending.
+- `sdk/python/templates/aurora/lib/aurora_serious_python.dart` — resolves the
+  bundle directory with `_resolveBundleDir()` before preloading
+  `libutil`/`libpython`. This matters for RuntimeManager background tasks:
+  their Firejail sandbox exposes `/opt/app/.../current/data/lib` but not
+  `/usr/share/com.novikovsa.shoppingnotepad/lib`. Without this, Python C
+  extensions fail with `undefined symbol: Py_GenericAlias` / `PyExc_ValueError`.
+- `sdk/python/templates/aurora/lib/python.dart` — boot-phase markers written
+  to `python_boot.log`; `initialize_ctypes` errors are caught and logged
+  instead of aborting the boot script.
 
 The runtime seed is outside this repository at
 `flet-aurora/cli-runtime/armv7/` (because of its size). Its layout and
@@ -141,6 +162,11 @@ provenance are documented in `flet-aurora/cli-runtime/README.md`.
   registered in `flet_generated.dart`.
 - Dependencies are taken from the fixed runtime seed. New Python packages
   must be installed into `cli-runtime/armv7/site-packages`.
+- The Workmanager background-task wiring and `[X-Task]` desktop sections are
+  currently added for every Aurora app built from this fork. An app should
+  provide `aurora_background.py` (or remove the task registration) if it does
+  not need geofence background checks. Workmanager background tasks must be
+  tested via launch from the app icon, not via `flutter run`/SSH.
 - The build overwrites `build/aurora_flutter` on every invocation; the two
   Flutter build passes are intentional (permissions then display name).
 - The bundle id must be `<org>.<dart_package_name>`; for `shoppingnotepad`

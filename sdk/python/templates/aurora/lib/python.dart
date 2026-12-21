@@ -4,6 +4,16 @@ const pythonScript =
     """
 import importlib.util, os, sys, traceback, types
 
+def _flet_boot_marker(message):
+    try:
+        _boot_dir = os.environ.get("FLET_APP_STORAGE_DATA", "/tmp")
+        with open(os.path.join(_boot_dir, "python_boot.log"), "a", encoding="utf-8") as _bf:
+            _bf.write(str(os.getpid()) + " " + message + chr(10))
+    except Exception:
+        pass
+
+_flet_boot_marker("script entered")
+
 # fix for cryptography package
 os.environ["CRYPTOGRAPHY_OPENSSL_NO_LEGACY"] = "1"
 
@@ -55,7 +65,12 @@ def initialize_ctypes():
     ctypes.CDLL.__init__ = CDLL_init_override
 
 
-initialize_ctypes()
+try:
+    initialize_ctypes()
+except Exception:
+    _flet_boot_marker("ctypes failed: " + traceback.format_exc().replace(chr(10), " | "))
+else:
+    _flet_boot_marker("ctypes ready")
 
 out_file = open(
     {outLogFilename},
@@ -64,6 +79,7 @@ out_file = open(
     encoding="utf-8",
     errors="backslashreplace",  # prevents encoding failures
 )
+_flet_boot_marker("out file ready")
 
 # libdart_bridge >= 1.3.0 installs native-log file-like wrappers as
 # sys.stdout / sys.stderr right after Py_Initialize so prints land in
@@ -143,6 +159,7 @@ sys.stderr = _TeeWriter(_native_stderr, out_file)
 # place — `flet_exit` always reads the current value.
 import dart_bridge  # built-in module provided by libdart_bridge
 _exit_port = [int(os.environ["FLET_DART_BRIDGE_EXIT_PORT"])]
+_flet_boot_marker("exit bridge ready")
 
 def flet_exit(code=0):
     try:
@@ -243,6 +260,7 @@ try:
         sys._base_executable = _sp_host_exe
 
     # Execute the configured app module as the real __main__ module.
+    _flet_boot_marker("calling module")
     _sp_run_module_as_main({module_name})
 except Exception as e:
     ex = e

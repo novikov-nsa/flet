@@ -185,11 +185,54 @@ Future<String?> runPython({
     cancelOnError: false,
   );
 
-  SeriousPython.runProgram(
-    path.join(appDir, "$moduleName.pyc"),
-    script: script,
-    environmentVariables: environmentVariables,
-  );
+  void logStartup(String message) {
+    try {
+      final dataDir = environmentVariables['FLET_APP_STORAGE_DATA'];
+      if (dataDir != null) {
+        File(path.join(dataDir, 'aurora_geofence.log')).writeAsStringSync(
+          '${DateTime.now().toIso8601String()} dart-native: $message\n',
+          mode: FileMode.append,
+        );
+      }
+    } catch (_) {}
+  }
+
+  try {
+    unawaited(
+      SeriousPython.runProgram(
+        path.join(appDir, "$moduleName.pyc"),
+        script: script,
+        environmentVariables: environmentVariables,
+      ).then<void>(
+        (String? result) {
+          logStartup('SeriousPython.runProgram completed result=$result');
+          Future<void>.delayed(const Duration(milliseconds: 500), () {
+            try {
+              logStartup(
+                'threads after start: '
+                '${Directory("/proc/self/task").listSync().length}',
+              );
+            } catch (_) {}
+          });
+          // With sync=false success is null and Python keeps running in its
+          // own thread; completion arrives through the exit bridge. A
+          // non-null result means the FFI call failed to start Python.
+          if (result != null && !completer.isCompleted) {
+            completer.completeError(StateError(result));
+          }
+        },
+        onError: (Object error, StackTrace stackTrace) {
+          if (!completer.isCompleted) {
+            completer.completeError(error, stackTrace);
+          }
+        },
+      ),
+    );
+  } catch (error, stackTrace) {
+    if (!completer.isCompleted) {
+      completer.completeError(error, stackTrace);
+    }
+  }
 
   return completer.future;
 }
