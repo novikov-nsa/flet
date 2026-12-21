@@ -82,8 +82,9 @@ The build goes to `<app>/build/aurora_flutter` and the final RPM to
    and the Aurora `CMakeLists.txt`.
 4. Generates `lib/flet_generated.dart` with the Python module name and the
    Aurora bundle id; writes `pubspec.yaml` with the patched Flet Dart package,
-   `path_provider_aurora`, `flutter_math_fork` override and
-   `aurora.requiresExclude`.
+   `path_provider_aurora`, `flet_geolocator_aurora`, `geolocator_aurora`,
+   `flutter_math_fork` override, `aurora.requiresExclude` and
+   `aurora.permissions = [Location]`.
 5. Copies the ARMv7 runtime seed from
    `flet-aurora/cli-runtime/armv7/` (CPython 3.12.16, site-packages with
    Flet 1.0.5 + SQLAlchemy 2.0.49, libpython and libdart_bridge) and copies
@@ -114,6 +115,16 @@ The build goes to `<app>/build/aurora_flutter` and the final RPM to
   platform switches.
 - `packages/path_provider_aurora` — the Aurora path_provider plugin.
 - `sdk/python/templates/aurora/` — Aurora Dart template + CMake bundle hook.
+- `sdk/python/templates/aurora/flutter/flet_geolocator_aurora/` — an
+  Aurora-specific copy of Flet's geolocator extension. Aurora's `geolocator`
+  package (from the Aurora pub mirror) only exports platform-interface types:
+  this copy drops the unavailable `AndroidSettings`, `AppleSettings`,
+  `ActivityType` and `WebSettings` branches. The generated project gets the
+  `geolocator_aurora` plugin (commit `ee1dc42…`, path
+  `packages/geolocator_aurora`) from its Aurora git repository and registers
+  `flet_geolocator.Extension()` in `flet_generated.dart`.
+- The Aurora runtime seed contains Python `flet_geolocator` (the extension
+  service) and `jeepney` (used by apps for D-Bus local notifications).
 
 The runtime seed is outside this repository at
 `flet-aurora/cli-runtime/armv7/` (because of its size). Its layout and
@@ -124,7 +135,8 @@ provenance are documented in `flet-aurora/cli-runtime/README.md`.
 - Only `armv7hl` / `aurora-arm` is implemented. The arm64 runtime exists in
   `flet-aurora` too, but `flet build aurora` does not select it yet.
 - Flet extensions registered via `tool.flet.dev_packages` are not wired into
-  the Aurora target. The generated project uses `extensions = []`.
+  the Aurora target. Only the built-in `flet_geolocator_aurora` extension is
+  registered in `flet_generated.dart`.
 - Dependencies are taken from the fixed runtime seed. New Python packages
   must be installed into `cli-runtime/armv7/site-packages`.
 - The build overwrites `build/aurora_flutter` on every invocation; the two

@@ -269,6 +269,8 @@ def _write_generated_dart(cmd, meta: dict[str, Any]) -> None:
         [
             "// GENERATED FILE — written by `flet build aurora`.",
             "import 'package:flet/flet.dart';",
+            "import 'package:flet_geolocator_aurora/flet_geolocator.dart'"
+            " as flet_geolocator;",
             "",
             f"const pythonModuleName = {json.dumps(meta['module_name'])};",
             "const hideWindowOnStart = false;",
@@ -276,7 +278,9 @@ def _write_generated_dart(cmd, meta: dict[str, Any]) -> None:
             "const Map<String, dynamic> bootScreenOptions = <String, dynamic>{};",
             f"const auroraBundleId = {json.dumps(meta['bundle_id'])};",
             "",
-            "List<FletExtension> extensions = [];",
+            "List<FletExtension> extensions = [",
+            "  flet_geolocator.Extension(),",
+            "];",
             "",
         ]
     )
@@ -311,6 +315,25 @@ def _write_pubspec(cmd, meta: dict[str, Any]) -> None:
             },
             "path": "^1.9.0",
             "window_manager": "^0.5.1",
+            "flet_geolocator_aurora": {
+                "path": str(
+                    repo
+                    / "sdk"
+                    / "python"
+                    / "templates"
+                    / "aurora"
+                    / "flutter"
+                    / "flet_geolocator_aurora"
+                )
+            },
+            "geolocator_aurora": {
+                "git": {
+                    "url": "https://hub.mos.ru/auroraos/flutter/"
+                    "flutter-community-plugins/geolocator_aurora.git",
+                    "path": "packages/geolocator_aurora",
+                    "ref": "ee1dc42d16b54e4281e8cfe15d77299c9517809c",
+                }
+            },
         },
         "dependency_overrides": {
             "path_provider_platform_interface": "2.1.2",
@@ -326,6 +349,7 @@ def _write_pubspec(cmd, meta: dict[str, Any]) -> None:
         # Libraries shipped privately in lib/ next to the Python runtime.
         # They must not become external RPM requirements (resolved by RPATH).
         "aurora": {
+            "permissions": ["Location"],
             "requiresExclude": [
                 "python3",
                 "python3.12",
