@@ -327,12 +327,15 @@ def _write_pubspec(cmd, meta: dict[str, Any]) -> None:
                 )
             },
             "geolocator_aurora": {
-                "git": {
-                    "url": "https://hub.mos.ru/auroraos/flutter/"
-                    "flutter-community-plugins/geolocator_aurora.git",
-                    "path": "packages/geolocator_aurora",
-                    "ref": "ee1dc42d16b54e4281e8cfe15d77299c9517809c",
-                }
+                "path": str(
+                    repo
+                    / "sdk"
+                    / "python"
+                    / "templates"
+                    / "aurora"
+                    / "flutter"
+                    / "geolocator_aurora"
+                )
             },
         },
         "dependency_overrides": {

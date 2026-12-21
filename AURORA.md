@@ -119,10 +119,12 @@ The build goes to `<app>/build/aurora_flutter` and the final RPM to
   Aurora-specific copy of Flet's geolocator extension. Aurora's `geolocator`
   package (from the Aurora pub mirror) only exports platform-interface types:
   this copy drops the unavailable `AndroidSettings`, `AppleSettings`,
-  `ActivityType` and `WebSettings` branches. The generated project gets the
-  `geolocator_aurora` plugin (commit `ee1dc42…`, path
-  `packages/geolocator_aurora`) from its Aurora git repository and registers
-  `flet_geolocator.Extension()` in `flet_generated.dart`.
+  `ActivityType` and `WebSettings` branches. The generated project gets
+  `geolocator_aurora` from the vendored copy
+  `sdk/python/templates/aurora/flutter/geolocator_aurora/` (same source as
+  upstream commit `ee1dc42…`, package version 1.4.0; vendored to make builds
+  independent of the network) and registers `flet_geolocator.Extension()` in
+  `flet_generated.dart`.
 - The Aurora runtime seed contains Python `flet_geolocator` (the extension
   service) and `jeepney` (used by apps for D-Bus local notifications).
 
