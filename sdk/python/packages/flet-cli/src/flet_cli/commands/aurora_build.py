@@ -271,6 +271,7 @@ def _write_generated_dart(cmd, meta: dict[str, Any]) -> None:
             "import 'package:flet/flet.dart';",
             "import 'package:flet_geolocator_aurora/flet_geolocator.dart'"
             " as flet_geolocator;",
+            "import 'package:flet_map/flet_map.dart' as flet_map;",
             "",
             f"const pythonModuleName = {json.dumps(meta['module_name'])};",
             "const hideWindowOnStart = false;",
@@ -280,6 +281,7 @@ def _write_generated_dart(cmd, meta: dict[str, Any]) -> None:
             "",
             "List<FletExtension> extensions = [",
             "  flet_geolocator.Extension(),",
+            "  flet_map.Extension(),",
             "];",
             "",
         ]
@@ -315,6 +317,16 @@ def _write_pubspec(cmd, meta: dict[str, Any]) -> None:
             },
             "path": "^1.9.0",
             "window_manager": "^0.5.1",
+            "flet_map": {
+                "path": str(
+                    cmd.package_app_path.parent
+                    / "packages"
+                    / "flet_map"
+                    / "src"
+                    / "flutter"
+                    / "flet_map"
+                )
+            },
             "flet_geolocator_aurora": {
                 "path": str(
                     repo
@@ -341,6 +353,7 @@ def _write_pubspec(cmd, meta: dict[str, Any]) -> None:
             "workmanager": "0.5.2",
         },
         "dependency_overrides": {
+            "flet": {"path": str(repo / "packages" / "flet")},
             "path_provider_platform_interface": "2.1.2",
             "flutter_math_fork": {
                 "path": str(repo / "packages" / "flutter_math_fork")
@@ -437,6 +450,79 @@ def _update_desktop(cmd, meta: dict[str, Any]) -> None:
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
+def _update_spec(cmd) -> None:
+    """Patch the Aurora spec for webview_flutter_aurora's helper binaries."""
+    assert cmd.flutter_dir
+    specs = list((cmd.flutter_dir / "aurora" / "rpm").glob("*.spec"))
+    if len(specs) != 1:
+        cmd.cleanup(
+            1, f"Expected one Aurora spec file, found {len(specs)}."
+        )
+    path = specs[0]
+    lines = path.read_text(encoding="utf-8").splitlines()
+    if lines and lines[0].lstrip().startswith("%dnl This file will be recreated"):
+        lines = lines[1:]
+        if lines and not lines[0].strip():
+            lines = lines[1:]
+    text = "\n".join(lines) + "\n"
+
+    if "%global webview_launcher" not in text:
+        anchor = "%requires\n%dnl Place to add custom BuildRequires.\n"
+        if anchor not in text:
+            cmd.cleanup(1, "Aurora spec: %requires anchor not found.")
+        text = text.replace(
+            anchor,
+            anchor
+            + "\n%global webview_launcher "
+            "%{_libexecdir}/%{name}/%{name}.webview-subprocess\n"
+            + "%global cryptopro_checker "
+            "%{_libexecdir}/%{name}/ru.auroraos.webview-cryptopro-checker\n",
+            1,
+        )
+
+    if "WEBVIEW_SUBPROCESS_LAUNCHER_INSTALL_PATH" not in text:
+        cmake_anchor = "       -DFLUTTER_ORG_NAME=%{orgName} \\\n"
+        if cmake_anchor not in text:
+            cmd.cleanup(1, "Aurora spec: cmake arguments anchor not found.")
+        text = text.replace(
+            cmake_anchor,
+            cmake_anchor
+            + "       -DWEBVIEW_SUBPROCESS_LAUNCHER_INSTALL_PATH="
+            + "%{webview_launcher} \\\n",
+            1,
+        )
+
+    if ".webview-subprocess" not in text.split("%install", 1)[-1].split("%files", 1)[0]:
+        install_anchor = "%install\n%ninja_install\n"
+        if install_anchor not in text:
+            cmd.cleanup(1, "Aurora spec: %install anchor not found.")
+        text = text.replace(
+            install_anchor,
+            install_anchor
+            + "mkdir -p %{buildroot}%{_libexecdir}/%{name} && \\\n"
+            "  mv %{buildroot}%{_bindir}/%{name}.webview-subprocess "
+            "%{buildroot}%{webview_launcher} && \\\n"
+            "  chmod +x %{buildroot}%{webview_launcher} && \\\n"
+            "  mv %{buildroot}%{_libexecdir}/ru.auroraos.webview-cryptopro-checker "
+            "%{buildroot}%{cryptopro_checker} && \\\n"
+            "  chmod +x %{buildroot}%{cryptopro_checker}\n",
+            1,
+        )
+
+    if "%{webview_launcher}" not in text.split("%files", 1)[-1]:
+        files_anchor = "%files\n%{_bindir}/%{name}\n"
+        if files_anchor not in text:
+            cmd.cleanup(1, "Aurora spec: %files anchor not found.")
+        text = text.replace(
+            files_anchor,
+            files_anchor
+            + "%{webview_launcher}\n%{cryptopro_checker}\n",
+            1,
+        )
+
+    path.write_text(text, encoding="utf-8")
+
+
 def _apply_icons(cmd) -> None:
     assert cmd.flutter_dir
     source: Optional[Path] = None
@@ -506,9 +592,13 @@ def _create_flutter_project(cmd, meta: dict[str, Any], flutter_exe: str) -> None
     shutil.copy2(
         template / "CMakeLists.txt", cmd.flutter_dir / "aurora" / "CMakeLists.txt"
     )
+    shutil.copy2(
+        template / "main.cpp", cmd.flutter_dir / "aurora" / "main.cpp"
+    )
 
     _write_generated_dart(cmd, meta)
     _write_pubspec(cmd, meta)
+    _update_spec(cmd)
     # Do not touch aurora/desktop/*.desktop here. Flutter's Aurora build
     # helper re-renders that file while its autogen comment is present and
     # fills in plugin permissions (UserDirs, DeviceInfo, ...). The display

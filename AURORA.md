@@ -84,7 +84,9 @@ The build goes to `<app>/build/aurora_flutter` and the final RPM to
    Aurora bundle id; writes `pubspec.yaml` with the patched Flet Dart package,
    `path_provider_aurora`, `flet_geolocator_aurora`, `geolocator_aurora`,
    `workmanager 0.5.2` (Aurora mirror, which brings hosted
-   `workmanager_aurora 1.7.1`),
+   `workmanager_aurora 1.7.1`), `flet_map` from
+   `<project>/packages/flet_map/src/flutter/flet_map` plus a `flet`
+   dependency override to the fork's `packages/flet`,
    `flutter_math_fork` override, `aurora.requiresExclude` and
    `aurora.permissions = [Location]`.
 5. Copies the ARMv7 runtime seed from
@@ -101,6 +103,13 @@ The build goes to `<app>/build/aurora_flutter` and the final RPM to
    `[X-Task auroraGeofence]` (`Type=periodic`) and
    `[X-Task auroraGeofenceNow]` (`Type=worker`) with
    `Permissions=Location;DeviceInfo`.
+   The Aurora spec is patched before the build for `webview_flutter_aurora`:
+   it gets `webview_launcher`/`cryptopro_checker` macros, a
+   `WEBVIEW_SUBPROCESS_LAUNCHER_INSTALL_PATH` cmake argument, install moves
+   and `%files` entries. The template `main.cpp` calls
+   `WebviewFlutterAuroraPluginStartProcess` / `...InitQCA`, and the template
+   CMake adds the CEF link options, Qt includes/link and the compile-time
+   launcher path.
 8. Copies the resulting RPM from
    `build/aurora/*/aurora-arm/release/RPMS/` to `<app>/build/aurora/`.
 
@@ -150,6 +159,20 @@ The build goes to `<app>/build/aurora_flutter` and the final RPM to
 - `sdk/python/templates/aurora/lib/python.dart` — boot-phase markers written
   to `python_boot.log`; `initialize_ctypes` errors are caught and logged
   instead of aborting the boot script.
+- `sdk/python/templates/aurora/main.cpp` — initializes the Aurora WebView
+  process and QCA before `aurora::FlutterApp` starts.
+- `sdk/python/templates/aurora/CMakeLists.txt` — CEF link options, Qt
+  include/link and `WEBVIEW_SUBPROCESS_LAUNCHER_INSTALL_PATH`.
+- `flet_map` is registered in `flet_generated.dart` alongside the
+  geolocator extension. `aurora_build.py` depends on
+  `<project>/packages/flet_map` (a project-local path) and overrides `flet`
+  to the fork because flet_map still declares a hosted flet constraint.
+  Resolved Aurora packages: `webview_flutter 4.13.1+18`,
+  `webview_flutter_aurora 1.15.1`, `aurora_libaurorawebview 2.0.1`,
+  `aurora_libcef 2.0.0`. `flet_map` was also copied to the runtime seed
+  `cli-runtime/armv7/site-packages/flet_map`.
+- The `flet_map` JS bridge calls `sendAsyncMessage("FletVkMaps", payload)` on
+  Aurora (not `channel.postMessage`, which does not deliver there).
 
 The runtime seed is outside this repository at
 `flet-aurora/cli-runtime/armv7/` (because of its size). Its layout and
@@ -160,8 +183,8 @@ provenance are documented in `flet-aurora/cli-runtime/README.md`.
 - Only `armv7hl` / `aurora-arm` is implemented. The arm64 runtime exists in
   `flet-aurora` too, but `flet build aurora` does not select it yet.
 - Flet extensions registered via `tool.flet.dev_packages` are not wired into
-  the Aurora target. Only the built-in `flet_geolocator_aurora` extension is
-  registered in `flet_generated.dart`.
+  the Aurora target. The built-in `flet_geolocator_aurora` and `flet_map`
+  extensions are registered in `flet_generated.dart`.
 - Dependencies are taken from the fixed runtime seed. New Python packages
   must be installed into `cli-runtime/armv7/site-packages`.
 - The Workmanager background-task wiring and `[X-Task]` desktop sections are
@@ -169,6 +192,10 @@ provenance are documented in `flet-aurora/cli-runtime/README.md`.
   provide `aurora_background.py` (or remove the task registration) if it does
   not need geofence background checks. Workmanager background tasks must be
   tested via launch from the app icon, not via `flutter run`/SSH.
+- The `flet_map` path dependency is project-local
+  (`<project>/packages/flet_map`); another app needs to provide that package
+  or adjust `_write_pubspec`. WebView/CEF adds roughly 94 MB to the RPM
+  (total ~126 MB).
 - The build overwrites `build/aurora_flutter` on every invocation; the two
   Flutter build passes are intentional (permissions then display name).
 - The bundle id must be `<org>.<dart_package_name>`; for `shoppingnotepad`
