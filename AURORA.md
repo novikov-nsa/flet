@@ -96,7 +96,9 @@ The build goes to `<app>/build/aurora_flutter` and the final RPM to
 7. Lets Aurora Flutter regenerate `aurora/desktop/*.desktop` once so that
    plugin permissions are filled, then applies the human display name
    (`tool.flet.product`), removes the autogen marker and rebuilds the RPM.
-   It also appends `[X-Task auroraGeofence]` (`Type=periodic`) and
+   It also adds `ExecDBus=<Exec value>` to `[X-Application]` (D-Bus
+   activation for notification taps) and appends
+   `[X-Task auroraGeofence]` (`Type=periodic`) and
    `[X-Task auroraGeofenceNow]` (`Type=worker`) with
    `Permissions=Location;DeviceInfo`.
 8. Copies the resulting RPM from

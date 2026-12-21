@@ -396,6 +396,31 @@ def _update_desktop(cmd, meta: dict[str, Any]) -> None:
         elif line.startswith("Comment="):
             lines[i] = f"Comment={meta['description']}"
 
+    exec_value = next(
+        (line[len("Exec="):].strip() for line in lines
+         if line.startswith("Exec=")),
+        None,
+    )
+    if exec_value:
+        try:
+            x_app_start = next(
+                i for i, line in enumerate(lines)
+                if line.strip() == "[X-Application]"
+            )
+        except StopIteration:
+            x_app_start = None
+        if x_app_start is not None:
+            x_app_end = next(
+                (
+                    i for i in range(x_app_start + 1, len(lines))
+                    if lines[i].lstrip().startswith("[")
+                ),
+                len(lines),
+            )
+            x_app_block = lines[x_app_start:x_app_end]
+            if not any(line.startswith("ExecDBus=") for line in x_app_block):
+                lines.insert(x_app_start + 1, f"ExecDBus={exec_value}")
+
     for task_id, task_type in (
         ("auroraGeofence", "periodic"),
         ("auroraGeofenceNow", "worker"),
