@@ -39,6 +39,55 @@ EXCLUDED_APP_NAMES = (
     "build",
 )
 
+# canonical Aurora archive arch -> (flutter-aurora target-platform, cli-runtime dir)
+AURORA_ARCHITECTURES = {
+    "armv7hl": ("aurora-arm", "armv7"),
+    "aarch64": ("aurora-arm64", "aarch64"),
+}
+AURORA_ARCH_ALIASES = {
+    "armv7hl": "armv7hl",
+    "armv7": "armv7hl",
+    "arm": "armv7hl",
+    "arm32": "armv7hl",
+    "aarch64": "aarch64",
+    "arm64": "aarch64",
+    "arm64-v8a": "aarch64",
+}
+
+
+def _resolve_aurora_architectures(cmd) -> list[str]:
+    """CLI --arch (or pyproject) -> ordered unique Aurora architecture list."""
+    raw = list(getattr(cmd.options, "target_arch", None) or [])
+    if not raw:
+        configured = cmd.get_pyproject("tool.flet.aurora.target_arch")
+        if isinstance(configured, str):
+            raw = [configured]
+        elif isinstance(configured, list):
+            raw = configured
+    if not raw:
+        # No explicit selection: build both supported architectures.
+        return list(AURORA_ARCHITECTURES)
+
+    result: list[str] = []
+    for item in raw:
+        for token in str(item).replace(",", " ").split():
+            token = token.lower()
+            if token in ("both", "all"):
+                chosen = list(AURORA_ARCHITECTURES)
+            else:
+                canonical = AURORA_ARCH_ALIASES.get(token)
+                if canonical is None:
+                    cmd.cleanup(
+                        1,
+                        f"Unsupported Aurora architecture: {token!r}. "
+                        "Use armv7hl or aarch64; omit --arch to build both.",
+                    )
+                chosen = [canonical]
+            for arch in chosen:
+                if arch not in result:
+                    result.append(arch)
+    return result or list(AURORA_ARCHITECTURES)
+
 
 def _repo_root() -> Path:
     # .../flet-fork/sdk/python/packages/flet-cli/src/flet_cli/commands/aurora_build.py
@@ -98,7 +147,8 @@ def _find_aurora_home(cmd) -> Path:
     cmd.cleanup(
         1,
         "Aurora runtime home was not found. Pass --aurora-home or set "
-        "FLET_AURORA_HOME to the directory containing cli-runtime/armv7.",
+        "FLET_AURORA_HOME to the directory containing cli-runtime/armv7 "
+        "and cli-runtime/aarch64.",
     )
     raise AssertionError("unreachable")
 
@@ -173,7 +223,7 @@ def _initialize(cmd) -> None:
     )
 
     # PythonRelease is only used for metadata/status here.  The actual bundled
-    # interpreter is the fixed 3.12.16 runtime from cli-runtime/armv7.
+    # interpreter is the 3.12.16 runtime from cli-runtime/<arch>.
     cmd.python_release = resolve_python_version("3.12", cmd.get_pyproject)
     cmd.flutter_dependencies = {}
 
@@ -606,12 +656,13 @@ def _create_flutter_project(cmd, meta: dict[str, Any], flutter_exe: str) -> None
     _apply_icons(cmd)
 
 
-def _prepare_python_bundle(cmd) -> None:
+def _prepare_python_bundle(cmd, arch: str) -> None:
     assert cmd.flutter_dir
     assert cmd.package_app_path
 
     home = _find_aurora_home(cmd)
-    runtime = home / "cli-runtime" / "armv7"
+    runtime_dir = AURORA_ARCHITECTURES[arch][1]
+    runtime = home / "cli-runtime" / runtime_dir
     required = [
         runtime / "python3.12",
         runtime / "site-packages",
@@ -622,7 +673,8 @@ def _prepare_python_bundle(cmd) -> None:
     if missing:
         cmd.cleanup(
             1,
-            "Aurora armv7 runtime is incomplete. Missing: " + ", ".join(missing),
+            f"Aurora {arch} runtime is incomplete. Missing: "
+            + ", ".join(missing),
         )
 
     bundle = cmd.flutter_dir / "flet_aurora_bundle"
@@ -643,8 +695,16 @@ def _prepare_python_bundle(cmd) -> None:
         cmd.cleanup(1, "Python app directory was not copied to the Aurora bundle.")
 
 
-def _build_rpm(cmd, flutter_exe: str, meta: dict[str, Any]) -> Path:
+def _build_rpm(
+    cmd,
+    flutter_exe: str,
+    meta: dict[str, Any],
+    arch: str,
+    *,
+    first_arch: bool,
+) -> Path:
     assert cmd.flutter_dir
+    target = AURORA_ARCHITECTURES[arch][0]
     cmd.update_status("[bold blue]Building Aurora OS package...")
 
     _run(
@@ -661,37 +721,39 @@ def _build_rpm(cmd, flutter_exe: str, meta: dict[str, Any]) -> Path:
             "aurora",
             "--release",
             "--target-platform",
-            "aurora-arm",
+            target,
         ],
         cwd=cmd.flutter_dir,
-        label="flutter-aurora build aurora",
+        label=f"flutter-aurora build aurora ({arch})",
     )
 
     # The first build ran with the autogen comment in place, so flora_tools
     # regenerated desktop/spec/CMake and populated plugin permissions.  Now
     # apply the human display name and remove the autogen marker to preserve
-    # those edits on the rebuild.
-    _update_desktop(cmd, meta)
-    _run(
-        cmd,
-        [
-            flutter_exe,
-            "build",
-            "aurora",
-            "--release",
-            "--target-platform",
-            "aurora-arm",
-        ],
-        cwd=cmd.flutter_dir,
-        label="flutter-aurora build aurora (desktop metadata)",
-    )
+    # those edits on the rebuild.  For the remaining architectures the
+    # desktop is already final and a single build pass is enough.
+    if first_arch:
+        _update_desktop(cmd, meta)
+        _run(
+            cmd,
+            [
+                flutter_exe,
+                "build",
+                "aurora",
+                "--release",
+                "--target-platform",
+                target,
+            ],
+            cwd=cmd.flutter_dir,
+            label=f"flutter-aurora build aurora ({arch}, desktop metadata)",
+        )
 
     pattern = str(
         cmd.flutter_dir
         / "build"
         / "aurora"
         / "*"
-        / "aurora-arm"
+        / target
         / "release"
         / "RPMS"
         / "*.rpm"
@@ -711,25 +773,40 @@ def run_aurora_build(cmd) -> None:
     _initialize(cmd)
     flutter_exe = _find_flutter_aurora(cmd)
     meta = _metadata(cmd)
+    architectures = _resolve_aurora_architectures(cmd)
 
     cmd.update_status("[bold blue]Creating Aurora Flutter app shell...")
     _create_flutter_project(cmd, meta, flutter_exe)
 
-    cmd.update_status("[bold blue]Packaging Python app for Aurora...")
-    _prepare_python_bundle(cmd)
-
-    rpm = _build_rpm(cmd, flutter_exe, meta)
+    rpms: list[Path] = []
+    for index, arch in enumerate(architectures):
+        cmd.update_status(
+            f"[bold blue]Packaging Python app for Aurora {arch}..."
+        )
+        _prepare_python_bundle(cmd, arch)
+        rpms.append(
+            _build_rpm(
+                cmd,
+                flutter_exe,
+                meta,
+                arch,
+                first_arch=index == 0,
+            )
+        )
 
     cmd.update_status("[bold blue]Copying Aurora build output...")
     if cmd.out_dir.exists():
         shutil.rmtree(cmd.out_dir)
     cmd.out_dir.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(rpm, cmd.out_dir / rpm.name)
+    for rpm in rpms:
+        shutil.copy2(rpm, cmd.out_dir / rpm.name)
 
+    built_names = ", ".join(rpm.name for rpm in rpms)
     cmd.cleanup(
         0,
         message=(
-            f"Successfully built your [cyan]Aurora OS .rpm[/cyan]! "
+            f"Successfully built your [cyan]Aurora OS .rpm[/cyan] "
+            f"for {', '.join(architectures)}: {built_names}. "
             f"{cmd.emojis['success']} Find it in [cyan]{cmd.rel_out_dir}[/cyan] "
             f"directory. {cmd.emojis['directory']}"
         ),

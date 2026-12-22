@@ -62,13 +62,16 @@ Optional flags:
 
 ```text
 --aurora-flutter PATH   flutter-aurora executable (default: PATH, then ~/.local/bin)
---aurora-home DIR       resources with cli-runtime/armv7
+--aurora-home DIR       resources with cli-runtime/armv7 and cli-runtime/aarch64
                         (default: $FLET_AURORA_HOME, then ../flet-aurora
                         next to this checkout)
+--arch ...              Aurora architectures: armv7hl / aarch64 (or aliases
+                        armv7 / arm64, both/all). Omit --arch to build both.
 ```
 
-The build goes to `<app>/build/aurora_flutter` and the final RPM to
-`<app>/build/aurora/`.
+The build goes to `<app>/build/aurora_flutter` and the final RPM(s) to
+`<app>/build/aurora/`. With no `--arch` both `armv7hl` and `aarch64` are
+built sequentially; `--arch armv7hl` or `--arch aarch64` builds one.
 
 ## What `flet build aurora` does
 
@@ -89,12 +92,14 @@ The build goes to `<app>/build/aurora_flutter` and the final RPM to
    dependency override to the fork's `packages/flet`,
    `flutter_math_fork` override, `aurora.requiresExclude` and
    `aurora.permissions = [Location]`.
-5. Copies the ARMv7 runtime seed from
-   `flet-aurora/cli-runtime/armv7/` (CPython 3.12.16, site-packages with
-   Flet 1.0.5 + SQLAlchemy 2.0.49, libpython and libdart_bridge) and copies
-   the application's `src/` directory into `flet_aurora_bundle/app/`.
+5. For each selected architecture copies its runtime seed from
+   `flet-aurora/cli-runtime/armv7/` or `cli-runtime/aarch64/`
+   (CPython 3.12.16, site-packages with Flet 1.0.5 + SQLAlchemy 2.0.49,
+   libpython and libdart_bridge) and copies the application's `src/`
+   directory into `flet_aurora_bundle/app/`.
 6. Runs `flutter-aurora pub get` and
-   `flutter-aurora build aurora --release --target-platform aurora-arm`.
+   `flutter-aurora build aurora --release --target-platform <arch>` where
+   `<arch>` is `aurora-arm` (armv7hl) or `aurora-arm64` (aarch64).
 7. Lets Aurora Flutter regenerate `aurora/desktop/*.desktop` once so that
    plugin permissions are filled, then applies the human display name
    (`tool.flet.product`), removes the autogen marker and rebuilds the RPM.
@@ -110,8 +115,11 @@ The build goes to `<app>/build/aurora_flutter` and the final RPM to
    `WebviewFlutterAuroraPluginStartProcess` / `...InitQCA`, and the template
    CMake adds the CEF link options, Qt includes/link and the compile-time
    launcher path.
-8. Copies the resulting RPM from
-   `build/aurora/*/aurora-arm/release/RPMS/` to `<app>/build/aurora/`.
+8. Copies all resulting RPMs from
+   `build/aurora/*/aurora-arm*/release/RPMS/` to `<app>/build/aurora/`.
+   The first architecture also performs the two-pass desktop/permission
+   update; remaining architectures build once with the already-updated
+   desktop file.
 
 ## Source changes compared with upstream v1.0.5
 
@@ -170,23 +178,26 @@ The build goes to `<app>/build/aurora_flutter` and the final RPM to
   Resolved Aurora packages: `webview_flutter 4.13.1+18`,
   `webview_flutter_aurora 1.15.1`, `aurora_libaurorawebview 2.0.1`,
   `aurora_libcef 2.0.0`. `flet_map` was also copied to the runtime seed
-  `cli-runtime/armv7/site-packages/flet_map`.
+  `cli-runtime/armv7/site-packages/flet_map` and
+  `cli-runtime/aarch64/site-packages/flet_map`.
 - The `flet_map` JS bridge calls `sendAsyncMessage("FletVkMaps", payload)` on
   Aurora (not `channel.postMessage`, which does not deliver there).
 
-The runtime seed is outside this repository at
-`flet-aurora/cli-runtime/armv7/` (because of its size). Its layout and
-provenance are documented in `flet-aurora/cli-runtime/README.md`.
+The runtime seeds are outside this repository at
+`flet-aurora/cli-runtime/armv7/` and `flet-aurora/cli-runtime/aarch64/`
+(because of their size). Their layout and provenance are documented in
+`flet-aurora/cli-runtime/README.md`.
 
 ## Current limits
 
-- Only `armv7hl` / `aurora-arm` is implemented. The arm64 runtime exists in
-  `flet-aurora` too, but `flet build aurora` does not select it yet.
+- `armv7hl` / `aurora-arm` and `aarch64` / `aurora-arm64` are supported;
+  `aurora-x64` is not configured (no runtime seed).
 - Flet extensions registered via `tool.flet.dev_packages` are not wired into
   the Aurora target. The built-in `flet_geolocator_aurora` and `flet_map`
   extensions are registered in `flet_generated.dart`.
 - Dependencies are taken from the fixed runtime seed. New Python packages
-  must be installed into `cli-runtime/armv7/site-packages`.
+  must be installed into both `cli-runtime/armv7/site-packages` and
+  `cli-runtime/aarch64/site-packages`.
 - The Workmanager background-task wiring and `[X-Task]` desktop sections are
   currently added for every Aurora app built from this fork. An app should
   provide `aurora_background.py` (or remove the task registration) if it does
@@ -196,7 +207,8 @@ provenance are documented in `flet-aurora/cli-runtime/README.md`.
   (`<project>/packages/flet_map`); another app needs to provide that package
   or adjust `_write_pubspec`. WebView/CEF adds roughly 94 MB to the RPM
   (total ~126 MB).
-- The build overwrites `build/aurora_flutter` on every invocation; the two
-  Flutter build passes are intentional (permissions then display name).
+- The build overwrites `build/aurora_flutter` on every invocation. The first
+  selected architecture uses two Flutter build passes intentionally
+  (plugin permissions then display name); subsequent architectures use one.
 - The bundle id must be `<org>.<dart_package_name>`; for `shoppingnotepad`
   this is `com.novikovsa.shoppingnotepad`.

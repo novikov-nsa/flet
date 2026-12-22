@@ -360,8 +360,9 @@ class BaseBuildCommand(BaseFlutterCommand):
             nargs="+",
             default=[],
             help="Build for specific CPU architectures "
-            "(used in macOS and Android builds only). "
-            "Android: arm64-v8a, armeabi-v7a, x86_64; macOS: arm64, x86_64. "
+            "(used in macOS, Android and Aurora builds). "
+            "Android: arm64-v8a, armeabi-v7a, x86_64; macOS: arm64, x86_64; "
+            "Aurora: armv7hl, aarch64 (omit for both). "
             "Example: `--arch arm64-v8a`",
         )
         parser.add_argument(
