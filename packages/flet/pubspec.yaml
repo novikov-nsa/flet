@@ -27,10 +27,7 @@ dependencies:
   cupertino_ui: ^1.1.2
   device_info_plus: ^13.3.0
   equatable: ^2.0.3
-  file_picker: ^13.2.0
-  # Web-only picker options (cancel_upload_on_window_blur); imported
-  # conditionally (utils/file_picker_web_options_web.dart).
-  file_picker_web: ^4.2.0
+  file_picker: ^10.3.3
   flutter_highlight: ^0.7.0
   flutter_markdown_plus: ^1.0.7
   flutter_markdown_plus_latex: ^1.0.5

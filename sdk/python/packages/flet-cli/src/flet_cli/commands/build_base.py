@@ -300,6 +300,17 @@ class BaseBuildCommand(BaseFlutterCommand):
                 "dist": "linux",
                 "can_be_run_on": ["Linux"],
             },
+            "aurora": {
+                "package_platform": "Aurora",
+                "config_platform": "aurora",
+                "flutter_build_command": "aurora",
+                "status_text": ".rpm for Aurora OS",
+                "outputs": [
+                    "build/aurora/*/aurora-arm/release/RPMS/*.rpm"
+                ],
+                "dist": "aurora",
+                "can_be_run_on": ["Darwin", "Linux", "Windows"],
+            },
             "web": {
                 "package_platform": "Emscripten",
                 "config_platform": "web",
@@ -383,8 +394,9 @@ class BaseBuildCommand(BaseFlutterCommand):
             nargs="+",
             default=[],
             help="Build for specific CPU architectures "
-            "(used in macOS and Android builds only). "
-            "Android: arm64-v8a, armeabi-v7a, x86_64; macOS: arm64, x86_64. "
+            "(used in macOS, Android and Aurora builds). "
+            "Android: arm64-v8a, armeabi-v7a, x86_64; macOS: arm64, x86_64; "
+            "Aurora: armv7hl, aarch64 (omit for both). "
             "Example: `--arch arm64-v8a`",
         )
         parser.add_argument(

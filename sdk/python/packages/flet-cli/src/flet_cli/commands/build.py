@@ -68,8 +68,40 @@ class Command(BaseBuildCommand):
                 "aab",
                 "ipa",
                 "ios-simulator",
+                "aurora",
             ],
             help="The target platform or type of package to build",
+        )
+        parser.add_argument(
+            "--aurora-home",
+            dest="aurora_home",
+            required=False,
+            help="Directory with Aurora CLI runtime resources "
+            "(default: $FLET_AURORA_HOME or ../flet-aurora next to the Flet "
+            "source checkout).",
+        )
+        parser.add_argument(
+            "--aurora-flutter",
+            dest="aurora_flutter",
+            required=False,
+            help="Path to the flutter-aurora executable "
+            "(default: $FLET_AURORA_FLUTTER or flutter-aurora in PATH).",
+        )
+        parser.add_argument(
+            "--aurora-build-python-deps",
+            dest="aurora_build_python_deps",
+            action=argparse.BooleanOptionalAction,
+            default=None,
+            help="Build Aurora site-packages from the app's Python dependencies "
+            "in an ARM Docker container instead of using the fixed seed "
+            "(default: tool.flet.aurora.build_python_deps or false).",
+        )
+        parser.add_argument(
+            "--aurora-python-deps-image",
+            dest="aurora_python_deps_image",
+            default=None,
+            help="Docker image used to build Aurora Python dependencies "
+            "(default: $FLET_AURORA_DEPS_IMAGE or python:3.12-bookworm).",
         )
         parser.add_argument(
             "-o",
@@ -91,9 +123,21 @@ class Command(BaseBuildCommand):
 
         super().handle(options)
         assert self.target_platform
-        with self.live_status(
-            f"[bold blue]Initializing {self.target_platform} build..."
-        ):
+        if self.target_platform == "aurora":
+            from flet_cli.commands.aurora_build import run_aurora_build
+
+            self.status = console.status(
+                "[bold blue]Initializing aurora build...",
+                spinner="bouncingBall",
+            )
+            with Live(Group(self.status, self.progress), console=console) as self.live:
+                run_aurora_build(self)
+            return
+        self.status = console.status(
+            f"[bold blue]Initializing {self.target_platform} build...",
+            spinner="bouncingBall",
+        )
+        with Live(Group(self.status, self.progress), console=console) as self.live:
             self.initialize_command()
             self.validate_target_platform()
             self.validate_entry_point()

@@ -1,0 +1,37 @@
+name: path_provider_aurora
+description: The Aurora OS implementation of path_provider.
+version: 1.4.0
+repository: https://gitlab.com/omprussia/flutter/packages/-/tree/main/packages/path_provider_aurora
+homepage: https://auroraos.ru
+documentation: https://omprussia.gitlab.io/flutter/flutter
+issue_tracker: https://gitlab.com/omprussia/flutter/packages/-/issues
+topics:
+- path_provider
+publish_to: none
+environment:
+  sdk: '>=3.0.0 <4.0.0'
+  flutter: '>=3.35.7'
+dependencies:
+  flutter:
+    sdk: flutter
+  path_provider_platform_interface: 2.1.2
+  aurora_client_wrapper: ^1.0.2
+  dbus: ^0.7.12
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^4.0.0
+flutter:
+  plugin:
+    implements: path_provider
+    platforms:
+      aurora:
+        dartPluginClass: PathProviderAurora
+        pluginEntryPointHeader: plugin.h
+        pluginEntryPoint: PathProviderAuroraPluginRegister
+        permissions:
+        - UserDirs
+        - DeviceInfo
+        - RemovableMedia
+aurora:
+  aurora_specific_package: true

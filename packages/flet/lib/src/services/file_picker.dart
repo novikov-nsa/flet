@@ -70,39 +70,22 @@ class FilePickerService extends FletService {
         }
 
         // Note for future edits: nothing may be awaited between entering this
-        // method and the FilePicker.pickFiles() / pickFile() call below. On
-        // the gesture path an async gap discards the browser's user
-        // activation and the dialog silently never opens. See
-        // flet-dev/flet#3710.
-        final webOptions = filePickerWebOptions(
-            cancelUploadOnWindowBlur: cancelUploadOnWindowBlur);
-        final List<PlatformFile> picked;
-        if (args["allow_multiple"] == true) {
-          picked = await FilePicker.pickFiles(
-              dialogTitle: dialogTitle,
-              initialDirectory: initialDirectory,
-              type: fileType,
-              allowedExtensions: allowedExtensions,
-              compressionQuality: compressionQuality,
-              windowsOptions: const WindowsOptions(lockParentWindow: true),
-              linuxOptions: const LinuxOptions(lockParentWindow: true),
-              webOptions: webOptions);
-        } else {
-          final file = await FilePicker.pickFile(
-              dialogTitle: dialogTitle,
-              initialDirectory: initialDirectory,
-              type: fileType,
-              allowedExtensions: allowedExtensions,
-              compressionQuality: compressionQuality,
-              windowsOptions: const WindowsOptions(lockParentWindow: true),
-              linuxOptions: const LinuxOptions(lockParentWindow: true),
-              webOptions: webOptions);
-          picked = file != null ? [file] : [];
-        }
-        _files = Map.of(picked.asMap());
-        var pickedFiles = <Map<String, dynamic>>[];
-        for (var file in _files.entries) {
-          pickedFiles.add(FilePickerFile(
+        // method and the FilePicker.pickFiles() call below. On the gesture
+        // path an async gap discards the browser's user activation and the
+        // dialog silently never opens. See flet-dev/flet#3710.
+        final result = await FilePicker.platform.pickFiles(
+            dialogTitle: dialogTitle,
+            initialDirectory: initialDirectory,
+            lockParentWindow: true,
+            type: fileType,
+            allowedExtensions: allowedExtensions,
+            compressionQuality: compressionQuality,
+            allowMultiple: args["allow_multiple"],
+            withData: withData,
+            withReadStream: !withData);
+        _files = Map.of(result?.files.asMap() ?? {});
+        var pickedFiles = _files.entries.map((file) {
+          return FilePickerFile(
                   id: file.key, // use entry's index as id
                   name: file.value.name,
                   path: kIsWeb ? null : file.value.path,
@@ -125,9 +108,7 @@ class FilePickerService extends FletService {
           throw Exception(
               "\"file_name\" is required when saving a file on Web.");
         }
-        // file_picker 13 always writes the file. Without bytes (desktop) the
-        // app writes it itself at the returned path, so start it empty.
-        final saved = await FilePicker.saveFile(
+        return await FilePicker.platform.saveFile(
             dialogTitle: dialogTitle,
             fileName: args["file_name"] ??
                 (isAndroidMobile() || isIOSMobile() ? "new-file" : ""),
@@ -145,7 +126,7 @@ class FilePickerService extends FletService {
         if (kIsWeb) {
           throw Exception("Get Directory Path dialog is not supported on web.");
         }
-        return await FilePicker.getDirectoryPath(
+        return await FilePicker.platform.getDirectoryPath(
           dialogTitle: dialogTitle,
           initialDirectory: initialDirectory,
           windowsOptions: const WindowsOptions(lockParentWindow: true),
