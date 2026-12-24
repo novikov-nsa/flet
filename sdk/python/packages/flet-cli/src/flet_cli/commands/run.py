@@ -180,6 +180,44 @@ class Command(BaseCommand):
             help="Launch the app on an Android device",
         )
         parser.add_argument(
+            "--aurora",
+            dest="aurora",
+            action="store_true",
+            default=False,
+            help="Build and launch the app on a connected Aurora OS device",
+        )
+        parser.add_argument(
+            "--device",
+            "--device-id",
+            dest="aurora_device",
+            default=None,
+            help="Aurora device id for --aurora "
+            "(for example aurora-192.168.1.10:22). "
+            "By default, the single connected Aurora device is used.",
+        )
+        parser.add_argument(
+            "--arch",
+            "--aurora-arch",
+            dest="aurora_arch",
+            default=None,
+            help="Aurora architecture for --aurora: armv7hl or aarch64 "
+            "(default: detected from the selected device).",
+        )
+        parser.add_argument(
+            "--aurora-home",
+            dest="aurora_home",
+            default=None,
+            help="Directory with Aurora cli-runtime seeds "
+            "(for --aurora; same as for flet build aurora).",
+        )
+        parser.add_argument(
+            "--aurora-flutter",
+            dest="aurora_flutter",
+            default=None,
+            help="Path to the flutter-aurora executable "
+            "(for --aurora; same as for flet build aurora).",
+        )
+        parser.add_argument(
             "-a",
             "--assets",
             dest="assets_dir",
@@ -218,6 +256,17 @@ class Command(BaseCommand):
             logging.basicConfig(
                 level=logging.DEBUG if options.verbose > 1 else logging.INFO
             )
+
+        if options.aurora:
+            if options.web or options.ios or options.android:
+                print(
+                    "--aurora cannot be combined with --web, --ios or --android"
+                )
+                sys.exit(1)
+            from flet_cli.commands.aurora_run import run_aurora
+
+            run_aurora(self, options)
+            return
 
         from flet.utils.pip import (
             ensure_flet_desktop_package_installed,

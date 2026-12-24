@@ -91,6 +91,22 @@ class Command(BaseBuildCommand):
             "(default: $FLET_AURORA_FLUTTER or flutter-aurora in PATH).",
         )
         parser.add_argument(
+            "--aurora-build-python-deps",
+            dest="aurora_build_python_deps",
+            action=argparse.BooleanOptionalAction,
+            default=None,
+            help="Build Aurora site-packages from the app's Python dependencies "
+            "in an ARM Docker container instead of using the fixed seed "
+            "(default: tool.flet.aurora.build_python_deps or false).",
+        )
+        parser.add_argument(
+            "--aurora-python-deps-image",
+            dest="aurora_python_deps_image",
+            default=None,
+            help="Docker image used to build Aurora Python dependencies "
+            "(default: $FLET_AURORA_DEPS_IMAGE or python:3.12-bookworm).",
+        )
+        parser.add_argument(
             "-o",
             "--output",
             dest="output_dir",

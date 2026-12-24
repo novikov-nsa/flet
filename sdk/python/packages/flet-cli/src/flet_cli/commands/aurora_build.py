@@ -23,6 +23,7 @@ import yaml
 from PIL import Image, ImageOps
 from rich.markup import escape
 
+from flet_cli.commands import aurora_deps
 from flet_cli.commands.build_base import console, error_style, verbose1_style
 from flet_cli.utils.pyproject_toml import load_pyproject_toml
 from flet_cli.utils.python_versions import resolve_python_version
@@ -681,6 +682,11 @@ def _prepare_python_bundle(cmd, arch: str) -> None:
     if bundle.exists():
         shutil.rmtree(bundle)
     shutil.copytree(runtime, bundle)
+
+    if aurora_deps.enabled(cmd):
+        deps_site_packages = aurora_deps.build_site_packages(cmd, arch)
+        shutil.rmtree(bundle / "site-packages")
+        shutil.copytree(deps_site_packages, bundle / "site-packages")
 
     app_dir = bundle / "app"
     shutil.copytree(

@@ -51,6 +51,36 @@ running `uv pip install -r requirements.txt` or `uv sync` afterwards may
 replace the editable fork with the PyPI `flet==1.0.5`. Reinstall the two
 editable packages if that happens.
 
+## Local wheels
+
+The completed local wheelhouse is in `dist/`:
+
+```text
+flet-1.0.5-py3-none-any.whl
+flet_cli-1.0.5-py3-none-any.whl
+flet-1.0.5.tar.gz
+flet_cli-1.0.5.tar.gz
+```
+
+Install both wheels into a fresh CLI environment:
+
+```bash
+python -m pip install \
+  /Users/snovikov/AuroraOS/flet-fork/dist/flet-1.0.5-py3-none-any.whl \
+  /Users/snovikov/AuroraOS/flet-fork/dist/flet_cli-1.0.5-py3-none-any.whl
+```
+
+Or, if all wheels are copied into one directory:
+
+```bash
+python -m pip install /path/to/flet-fork-packet/*.whl
+```
+
+The wheels contain the Aurora `run`/`build` changes and are built with the Flet
+package versions patched to `1.0.5` (CI-style), including the
+`flet==1.0.5` pin in `flet-cli`. Other Flet distributions are resolved from
+PyPI. These are local development wheels, not a published PyPI release.
+
 Without installing, the same CLI can be used for one build with:
 
 ```bash
@@ -73,6 +103,28 @@ The build goes to `<app>/build/aurora_flutter` and the final RPM(s) to
 `<app>/build/aurora/`. With no `--arch` both `armv7hl` and `aarch64` are
 built sequentially; `--arch armv7hl` or `--arch aarch64` builds one.
 
+## Run on an Aurora device (`flet run --aurora`)
+
+```bash
+flet run src/main.py --aurora
+flet run src/main.py --aurora --device aurora-192.168.68.58:22 --arch armv7hl
+```
+
+`--aurora` selects the Aurora run path. It resolves the app path like
+`flet run`, discovers Aurora devices with
+`flutter-aurora devices --machine`, selects the only connected device (or
+requires the exact id via `--device`), maps `aurora-arm` → `armv7hl` and
+`aurora-arm64` → `aarch64` (override with `--arch`), runs
+`flet build aurora --arch <arch>` for that device, and then runs
+`flutter-aurora run --release --no-pub -d <device-id>` in
+`<app>/build/aurora_flutter`.
+
+The run is release-only and one-shot: there is no Python file watcher or hot
+reload. Re-run the command after changing `src/`. The first launch still needs
+the usual device-side RPM installation confirmation and PermissionPrompt
+(**Allow**); `flutter-aurora run` then stays interactive (`q` quits the app).
+`--aurora-home` and `--aurora-flutter` work as for `flet build aurora`.
+
 ## What `flet build aurora` does
 
 1. Resolves the Python app directory and entry module using the same Flet
@@ -94,9 +146,10 @@ built sequentially; `--arch armv7hl` or `--arch aarch64` builds one.
    `aurora.permissions = [Location]`.
 5. For each selected architecture copies its runtime seed from
    `flet-aurora/cli-runtime/armv7/` or `cli-runtime/aarch64/`
-   (CPython 3.12.16, site-packages with Flet 1.0.5 + SQLAlchemy 2.0.49,
-   libpython and libdart_bridge) and copies the application's `src/`
-   directory into `flet_aurora_bundle/app/`.
+   (CPython 3.12.16, libpython and libdart_bridge) and copies the
+   application's `src/` directory into `flet_aurora_bundle/app/`. With
+   `build_python_deps` (see below) the seed's `site-packages` is replaced by
+   an architecture-specific dependency install built in Docker.
 6. Runs `flutter-aurora pub get` and
    `flutter-aurora build aurora --release --target-platform <arch>` where
    `<arch>` is `aurora-arm` (armv7hl) or `aurora-arm64` (aarch64).
@@ -121,10 +174,45 @@ built sequentially; `--arch armv7hl` or `--arch aarch64` builds one.
    update; remaining architectures build once with the already-updated
    desktop file.
 
+## Production Python dependencies
+
+Set `tool.flet.aurora.build_python_deps = true` in the app's
+`pyproject.toml` (or pass `--aurora-build-python-deps`) to build
+`site-packages` from the app's own declarations instead of hard-coding it in
+the runtime seed:
+
+```bash
+flet build aurora --arch armv7hl --aurora-build-python-deps
+flet build aurora --no-aurora-build-python-deps   # old fixed-seed mode
+```
+
+`aurora_deps.py` collects `project.dependencies` (or Poetry dependencies),
+`requirements.txt`, `tool.flet.aurora.dependencies`, local packages from
+`tool.flet.dev_packages` (as file URLs), and the fork's `flet-geolocator`
+package. It runs `pip install --target` in a Docker container matching the
+target: `linux/arm/v7` for armv7hl and `linux/arm64` for aarch64, using
+`python:3.12-bookworm` by default (`--aurora-python-deps-image` or
+`FLET_AURORA_DEPS_IMAGE` overrides it). PyPI `flet` is used for dependency
+resolution, then the patched `flet` sources from this fork are overlaid on
+the installed package (with the `1.0.5` version fields restored).
+
+The result is cached in `<app>/build/aurora_python_deps/<arch>/`
+(`site-packages/`, `requirements.txt`, `state.json`, `pip.log`, `sources/`,
+`pip-cache/`). The cache is keyed by the requirements manifest, local source
+trees, fork flet tree, image, arch and Flet version. ARMv7 builds need
+binfmt emulation on macOS (`docker run --privileged --rm tonistiigi/binfmt
+--install arm`).
+
 ## Source changes compared with upstream v1.0.5
 
 - `sdk/python/packages/flet-cli/src/flet_cli/commands/aurora_build.py` —
   the Aurora builder.
+- `sdk/python/packages/flet-cli/src/flet_cli/commands/run.py` and
+  `aurora_run.py` — `flet run --aurora` (device discovery, architecture
+  detection, build and `flutter-aurora run`).
+- `sdk/python/packages/flet-cli/src/flet_cli/commands/aurora_deps.py` —
+  Docker-based production Python dependency build for Aurora; wired into
+  `aurora_build.py` and exposed by `build.py` options.
 - `build.py` — accepts `aurora` as a target and adds `--aurora-home` /
   `--aurora-flutter`; `handle()` dispatches aurora before the stock Flutter
   toolchain check (Flet 1.0.5 expects Flutter 3.44.8; Aurora Flutter is
@@ -195,9 +283,10 @@ The runtime seeds are outside this repository at
 - Flet extensions registered via `tool.flet.dev_packages` are not wired into
   the Aurora target. The built-in `flet_geolocator_aurora` and `flet_map`
   extensions are registered in `flet_generated.dart`.
-- Dependencies are taken from the fixed runtime seed. New Python packages
-  must be installed into both `cli-runtime/armv7/site-packages` and
-  `cli-runtime/aarch64/site-packages`.
+- With `build_python_deps` disabled, dependencies are taken from the fixed
+  runtime seed. With it enabled (production), they are rebuilt per arch from
+  the app declarations; native packages still need to build for the target
+  ABI inside the Docker image.
 - The Workmanager background-task wiring and `[X-Task]` desktop sections are
   currently added for every Aurora app built from this fork. An app should
   provide `aurora_background.py` (or remove the task registration) if it does
