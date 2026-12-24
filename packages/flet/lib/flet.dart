@@ -2,9 +2,6 @@ library flet;
 
 export 'dart:io';
 
-export 'package:flutter/cupertino.dart' show CupertinoIcons;
-export 'package:flutter/material.dart' show Icons;
-
 export 'src/controls/base_controls.dart';
 export 'src/controls/control_widget.dart';
 export 'src/extensions/control.dart';
@@ -40,6 +37,7 @@ export 'src/utils/control.dart';
 export 'src/utils/colors.dart';
 export 'src/utils/dash_path.dart';
 export 'src/utils/debouncer.dart';
+export 'src/utils/deferred_fonts.dart';
 export 'src/utils/desktop.dart';
 export 'src/utils/device_info.dart';
 export 'src/utils/dismissible.dart';

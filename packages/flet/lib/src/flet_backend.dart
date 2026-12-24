@@ -3,7 +3,7 @@ import 'dart:convert';
 
 import 'package:device_info_plus/device_info_plus.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 import 'package:msgpack_dart/msgpack_dart.dart' as msgpack;
 import 'package:provider/provider.dart';
 
@@ -66,6 +66,16 @@ class FletBackend extends ChangeNotifier {
   final String? appErrorMessage;
   final int? controlId;
 
+  /// Prefix this app's [SharedPreferencesService] puts in front of every key,
+  /// so apps that share one browser origin or device store don't see each
+  /// other's keys.
+  ///
+  /// A top-level app takes it from `window.flet.storagePrefix` on web (empty
+  /// elsewhere). An embedded app (a `FletApp` control) nests its own prefix
+  /// under its host's: host `app.1.` + embedded `x.` gives `app.1.x.`, so an
+  /// embedded app can never reach keys outside its host's space.
+  final String storagePrefix;
+
   /// Notifies the boot screen of the current [BootStatus] (stage, any startup
   /// error, and whether boot is done). Kept in sync with [isLoading]/[error].
   ///
@@ -86,6 +96,8 @@ class FletBackend extends ChangeNotifier {
   final int? _reconnectTimeoutMs;
   int _reconnectStarted = 0;
   int _reconnectDelayMs = 0;
+  int _connectionId = 0;
+  bool _reconnectScheduled = false;
   FletBackendChannel? _backendChannel;
   final FletBackendChannelBuilder? _channelBuilder;
   late final DataChannelFactory _dataChannelFactory;
@@ -144,9 +156,14 @@ class FletBackend extends ChangeNotifier {
       ValueNotifier<BootStatus>? bootStatus,
       FletBackendChannelBuilder? channelBuilder,
       DataChannelFactory? dataChannelFactory,
+      String? storagePrefix,
       FletBackend? parentFletBackend})
       : _parentFletBackend =
             parentFletBackend != null ? WeakReference(parentFletBackend) : null,
+        storagePrefix = resolveStoragePrefix(
+            storagePrefix: storagePrefix,
+            parentPrefix: parentFletBackend?.storagePrefix,
+            pageUri: pageUri),
         _reconnectTimeoutMs = reconnectTimeoutMs,
         _reconnectIntervalMs = reconnectIntervalMs,
         _channelBuilder = channelBuilder,
@@ -195,6 +212,36 @@ class FletBackend extends ChangeNotifier {
     }
   }
 
+  /// The [storagePrefix] for a backend.
+  ///
+  /// Top-level ([parentPrefix] is null): [storagePrefix] if given, else
+  /// `window.flet.storagePrefix` on web, else empty.
+  ///
+  /// Embedded: [parentPrefix] followed by [storagePrefix], or by
+  /// [defaultEmbeddedStoragePrefix] of [pageUri] when none was given - an
+  /// embedded app is isolated from its host unless the host passes `""`.
+  static String resolveStoragePrefix(
+      {String? storagePrefix, String? parentPrefix, required Uri pageUri}) {
+    if (parentPrefix == null) {
+      return storagePrefix ?? getStoragePrefix();
+    }
+    return parentPrefix +
+        (storagePrefix ?? defaultEmbeddedStoragePrefix(pageUri.toString()));
+  }
+
+  /// `fletapp.<8 hex digits>.`: a stable FNV-1a hash of [source] (the
+  /// embedded app's URL), the same on every platform and every run.
+  static String defaultEmbeddedStoragePrefix(String source) {
+    var hash = 0x811c9dc5;
+    for (final unit in source.codeUnits) {
+      hash ^= unit;
+      // hash * 0x01000193 split as (hash << 24) + hash * 0x193, so every
+      // intermediate stays below 2^53 and web (JS numbers) matches native.
+      hash = (((hash << 24) & 0xffffffff) + hash * 0x193) & 0xffffffff;
+    }
+    return "fletapp.${hash.toRadixString(16).padLeft(8, '0')}.";
+  }
+
   static FletBackend of(BuildContext context) {
     return Provider.of<FletBackend>(context, listen: false);
   }
@@ -212,6 +259,11 @@ class FletBackend extends ChangeNotifier {
   }
 
   bool get _isEmbedded => controlId != null && _parentFletBackend != null;
+
+  /// Whether this app is shown inside another with a `FletApp` control. An
+  /// embedded app can't replace its host's page (`openWebBrowser`), and on web
+  /// its `WebView` content runs in a sandboxed frame.
+  bool get isEmbedded => _isEmbedded;
 
   /// Waits until this embedded app has rendered its UI and stayed quiet.
   ///
@@ -294,6 +346,14 @@ class FletBackend extends ChangeNotifier {
 
   Future<void> connect() async {
     debugPrint("Connecting to Flet backend $pageUri...");
+    // A newer connection attempt makes every earlier channel stale: only the
+    // channel of the latest attempt may trigger a reconnect.
+    final connectionId = ++_connectionId;
+    _reconnectScheduled = false;
+    void onChannelDisconnect() {
+      if (connectionId == _connectionId) _onDisconnect();
+    }
+
     try {
       final builder = _channelBuilder;
       if (builder != null) {
@@ -301,14 +361,14 @@ class FletBackend extends ChangeNotifier {
         // bridge). The builder is responsible for the entire transport
         // lifecycle; we just wire its callbacks to ours.
         _backendChannel =
-            builder(onDisconnect: _onDisconnect, onPacket: _onPacket);
+            builder(onDisconnect: onChannelDisconnect, onPacket: _onPacket);
       } else {
         _backendChannel = FletBackendChannel(
             address: pageUri.toString(),
             args: args ?? {},
             forcePyodide: forcePyodide == true,
             embedded: controlId != null,
-            onDisconnect: _onDisconnect,
+            onDisconnect: onChannelDisconnect,
             onPacket: _onPacket);
       }
       await _backendChannel!.connect();
@@ -382,6 +442,9 @@ class FletBackend extends ChangeNotifier {
                   "width": page.get("width"),
                   "height": page.get("height"),
                   "platform": page.get("platform"),
+                  // Explicit key list: a value set on the Dart page control
+                  // reaches Python only if it is named here.
+                  "embedded": controlId != null,
                   "window": page.child("window", visibleOnly: false)!.toMap(),
                   "media": page.get("media"),
                 }).toMap()),
@@ -439,7 +502,15 @@ class FletBackend extends ChangeNotifier {
         }
 
         // update page details
-        page.update({"route": newRoute, "platform": platform},
+        // `embedded` lets the app's own code know it is running as a guest
+        // inside another Flet app, so it can skip things the host owns -
+        // window management above all. The framework keys off it too.
+        page.update(
+            {
+              "route": newRoute,
+              "platform": platform,
+              "embedded": controlId != null
+            },
             shouldNotify: false);
 
         // connect to the server
@@ -508,7 +579,13 @@ class FletBackend extends ChangeNotifier {
       triggerControlEventById(ctrl.id, "resize", newProps);
     }
 
-    if (isDesktopPlatform()) {
+    // Only a root app owns the OS window. For a guest (`controlId != null`)
+    // this would read the *host's* real window and stamp it over the window
+    // state the host is simulating - reporting the host's geometry as the
+    // guest's, undoing maximize/restore on the next resize, and firing a
+    // `resized` event for a window the app is not in. Its window is driven by
+    // EmbeddedWindowService instead.
+    if (isDesktopPlatform() && controlId == null) {
       var windowState = await getWindowState();
       debugPrint("Window state updated: $windowState");
       var window = page.child("window", visibleOnly: false)!;
@@ -772,7 +849,9 @@ class FletBackend extends ChangeNotifier {
   }
 
   _onDisconnect() {
-    if (_disposed) {
+    // One reconnect at a time: a second disconnect report for the same
+    // connection must not start a second, competing reconnect chain.
+    if (_disposed || _reconnectScheduled) {
       return;
     }
 
@@ -795,6 +874,7 @@ class FletBackend extends ChangeNotifier {
       _reconnect(nextReconnectDelayMs);
 
       debugPrint("Reconnect in $nextReconnectDelayMs milliseconds");
+      _reconnectScheduled = true;
       Future.delayed(Duration(milliseconds: nextReconnectDelayMs))
           .then((value) async {
         await connect();

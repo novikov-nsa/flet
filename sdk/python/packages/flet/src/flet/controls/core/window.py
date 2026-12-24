@@ -163,22 +163,34 @@ class Window(BaseControl):
 
     max_width: Optional[Number] = None
     """
-    Defines the maximum width of the app window.
+    Defines the maximum width of the app window, measured like
+    :attr:`flet.Window.width`.
+
+    `None` means no limit.
     """
 
     max_height: Optional[Number] = None
     """
-    Defines the maximum height of the app window.
+    Defines the maximum height of the app window, measured like
+    :attr:`flet.Window.height`.
+
+    `None` means no limit.
     """
 
     min_width: Optional[Number] = None
     """
-    Defines the minimum width of the app window.
+    Defines the minimum width of the app window, measured like
+    :attr:`flet.Window.width`.
+
+    `None` means no limit.
     """
 
     min_height: Optional[Number] = None
     """
-    Defines the minimum height of the app window.
+    Defines the minimum height of the app window, measured like
+    :attr:`flet.Window.height`.
+
+    `None` means no limit.
     """
 
     opacity: Number = 1.0
@@ -263,8 +275,13 @@ class Window(BaseControl):
 
     skip_task_bar: bool = False
     """
-    Whether the app window should be hidden from the Task Bar (on Windows) or Dock (on \
-    macOS).
+    Whether the app window should be hidden from the
+    Task Bar (on Windows) or Dock (on macOS).
+
+    Note:
+        On Windows 11, the window is also hidden from the Alt+Tab switcher, so a
+        window that is minimized while hidden can only be restored by the app itself.
+        Keep a way to bring it back, such as a tray icon.
     """
 
     title_bar_hidden: bool = False

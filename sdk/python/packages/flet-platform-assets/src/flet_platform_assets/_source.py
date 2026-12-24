@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+from io import BytesIO
 from pathlib import Path
 
-from PIL import Image, ImageOps, UnidentifiedImageError
+from PIL import IcoImagePlugin, Image, ImageOps, UnidentifiedImageError
 
-__all__ = ["MAX_SOURCE_SIZE", "SourceError", "load_source"]
+__all__ = ["MAX_SOURCE_SIZE", "SourceError", "ico_sizes", "load_source"]
 
 MAX_SOURCE_SIZE = 2048
 """Sources larger than this are reduced once, rather than per output.
@@ -21,15 +22,21 @@ class SourceError(Exception):
     """A source image could not be read."""
 
 
-def load_source(path: str | Path) -> tuple[Image.Image, bool]:
+def load_source(
+    path: str | Path, *, svg_size: int = MAX_SOURCE_SIZE
+) -> tuple[Image.Image, bool]:
     """Read an image and normalise it into something safe to composite.
 
     Handles the awkward inputs a real user supplies: a phone photo with an
     EXIF rotation, a palette or CMYK PNG, an animated GIF, a non-square
-    banner, or a pre-made `.ico`/`.icns` holding several resolutions.
+    banner, or a pre-made `.ico`/`.icns` holding several resolutions. SVG
+    artwork is rendered to fit within a 2048 × 2048 pixel canvas, preserving
+    its aspect ratio and transparency, without writing an intermediate PNG.
 
     Args:
         path: The image to read.
+        svg_size: Bounding width and height for SVG rendering, in pixels.
+            Raster inputs retain their size up to `MAX_SOURCE_SIZE`.
 
     Returns:
         A tuple of the normalised `RGBA` image and whether it was
@@ -42,7 +49,20 @@ def load_source(path: str | Path) -> tuple[Image.Image, bool]:
 
     path = Path(path)
     try:
-        img = Image.open(path)
+        if path.suffix.lower() == ".svg":
+            from resvg_py import svg_to_bytes
+
+            img = Image.open(
+                BytesIO(
+                    svg_to_bytes(
+                        svg_string=path.read_text(encoding="utf-8"),
+                        width=svg_size,
+                        height=svg_size,
+                    )
+                )
+            )
+        else:
+            img = Image.open(path)
         img.load()
     except FileNotFoundError as e:
         raise SourceError(f"icon source not found: {path}") from e
@@ -75,6 +95,35 @@ def load_source(path: str | Path) -> tuple[Image.Image, bool]:
         )
 
     return img, pre_rendered
+
+
+def ico_sizes(path: str | Path) -> tuple[int, ...]:
+    """Decode every image of a Windows `.ico` and report its square sizes.
+
+    Args:
+        path: The `.ico` to read.
+
+    Returns:
+        The square image sizes in the file, ascending, or an empty tuple when
+            the file is not a Windows icon that can be read in full.
+    """
+
+    try:
+        with Image.open(path) as img:
+            if not isinstance(img, IcoImagePlugin.IcoImageFile):
+                return ()
+            # By index, not by size: a file can hold several images of one size.
+            # `frame()` decodes only 32bpp BMP images itself; PNG and other BMP
+            # images are read lazily, so load each one before the next frame
+            # moves the shared file position.
+            sizes = set()
+            for i in range(len(img.ico.entry)):
+                frame = img.ico.frame(i)
+                frame.load()
+                sizes.add(frame.size)
+    except Exception:  # noqa: BLE001 - a damaged file can fail anywhere in Pillow
+        return ()
+    return tuple(sorted(width for width, height in sizes if width == height))
 
 
 def square(img: Image.Image) -> tuple[Image.Image, str | None]:

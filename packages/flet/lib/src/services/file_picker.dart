@@ -4,6 +4,8 @@ import 'package:http/http.dart' as http;
 
 import '../flet_service.dart';
 import '../utils/file_picker.dart';
+import '../utils/file_picker_web_options.dart'
+    if (dart.library.js_interop) '../utils/file_picker_web_options_web.dart';
 import '../utils/numbers.dart';
 import '../utils/platform.dart';
 import '../utils/platform_utils_web.dart'
@@ -87,10 +89,10 @@ class FilePickerService extends FletService {
                   id: file.key, // use entry's index as id
                   name: file.value.name,
                   path: kIsWeb ? null : file.value.path,
-                  size: file.value.size,
-                  bytes: withData ? file.value.bytes : null)
-              .toMap();
-        }).toList();
+                  size: file.value.lengthSync() ?? await file.value.length() ?? 0,
+                  bytes: withData ? await file.value.readAsBytes() : null)
+              .toMap());
+        }
         if (fromGesture) {
           // A gesture-triggered pick has no caller to return to.
           control.triggerEvent("result", {"files": pickedFiles});
@@ -108,14 +110,18 @@ class FilePickerService extends FletService {
         }
         return await FilePicker.platform.saveFile(
             dialogTitle: dialogTitle,
-            fileName: args["file_name"] != null || !isIOSMobile()
-                ? args["file_name"]
-                : "new-file",
+            fileName: args["file_name"] ??
+                (isAndroidMobile() || isIOSMobile() ? "new-file" : ""),
             initialDirectory: initialDirectory,
-            lockParentWindow: true,
-            type: fileType,
-            allowedExtensions: allowedExtensions,
-            bytes: srcBytes);
+            bytes: srcBytes != null
+                ? Uint8List.fromList(List<int>.from(srcBytes))
+                : Uint8List(0),
+            windowsOptions: const WindowsOptions(lockParentWindow: true),
+            linuxOptions: const LinuxOptions(lockParentWindow: true));
+        if (saved == null) {
+          return null;
+        }
+        return saved.scheme == "file" ? saved.toFilePath() : saved.toString();
       case "get_directory_path":
         if (kIsWeb) {
           throw Exception("Get Directory Path dialog is not supported on web.");
@@ -123,7 +129,8 @@ class FilePickerService extends FletService {
         return await FilePicker.platform.getDirectoryPath(
           dialogTitle: dialogTitle,
           initialDirectory: initialDirectory,
-          lockParentWindow: true,
+          windowsOptions: const WindowsOptions(lockParentWindow: true),
+          linuxOptions: const LinuxOptions(lockParentWindow: true),
         );
       default:
         throw Exception("Unknown FilePicker method: $name");
@@ -158,16 +165,17 @@ class FilePickerService extends FletService {
   }
 
   Future uploadFile(PlatformFile file, String uploadUrl, String method) async {
-    final fileReadStream = file.readStream;
-    if (fileReadStream == null) {
-      throw Exception('Cannot read file from null stream');
+    final size = file.lengthSync() ?? await file.length();
+    if (size == null) {
+      throw Exception("Cannot read the size of ${file.name}");
     }
+    final fileReadStream = file.readAsByteStream();
     debugPrint("Uploading ${file.name}");
     final streamedRequest = http.StreamedRequest(method, Uri.parse(uploadUrl))
       ..headers.addAll({
         //'Cache-Control': 'no-cache',
       });
-    streamedRequest.contentLength = file.size;
+    streamedRequest.contentLength = size;
 
     // send 0%
     sendProgress(file.name, 0, null);
@@ -179,7 +187,7 @@ class FilePickerService extends FletService {
       //debugPrint(chunk.length);
       streamedRequest.sink.add(chunk);
       bytesSent += chunk.length;
-      progress = bytesSent / file.size;
+      progress = size == 0 ? 1.0 : bytesSent / size;
       if (progress >= lastSent) {
         lastSent += 0.1;
         if (progress != 1.0) {

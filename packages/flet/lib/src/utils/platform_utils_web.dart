@@ -24,6 +24,24 @@ String getAssetsDir() {
   return fletJS?.assetsDir ?? "";
 }
 
+/// The top-level app's SharedPreferences key prefix, from
+/// `window.flet.storagePrefix`. Set by the page that hosts the app (the app's
+/// own Python runs in a worker and can't change it).
+String getStoragePrefix() {
+  return fletJS?.storagePrefix ?? "";
+}
+
+/// The web app's base URL as an absolute URL, such as `https://example.com/app/`:
+/// where the build put `index.html`, `version.json` and `assets/`. Resolved
+/// from the engine's asset base (`assetBase`, `"/"` by default) against the
+/// page's address.
+String getWebAppBaseUrl() {
+  final base = assetManager
+      .getAssetUrl("")
+      .replaceAll("${assetManager.assetsDir}/", "");
+  return Uri.base.resolve(base).toString();
+}
+
 bool isPyodideMode() {
   return fletJS?.pyodide == true;
 }
@@ -59,6 +77,7 @@ extension FletJSExtension on FletJS {
   external String get webRenderer;
   external String? get appPackageUrl;
   external String? get assetsDir;
+  external String? get storagePrefix;
 }
 
 @JS('flet')

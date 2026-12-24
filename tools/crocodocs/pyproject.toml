@@ -50,11 +50,6 @@ source_path = "../../sdk/python/packages/flet/integration_tests"
 static_subpath = "docs/test-images"
 include_exts = [".png", ".gif", ".svg"]
 
-[tool.crocodocs.asset_mappings."test-images-charts"]
-source_path = "../../sdk/python/packages/flet-charts/integration_tests"
-static_subpath = "docs/test-images-charts"
-include_exts = [".png", ".gif", ".svg"]
-
 [tool.crocodocs.packages]
 flet = "../../sdk/python/packages/flet/src"
 flet_ads = "../../sdk/python/packages/flet-ads/src"
@@ -72,9 +67,11 @@ flet_geolocator = "../../sdk/python/packages/flet-geolocator/src"
 flet_lottie = "../../sdk/python/packages/flet-lottie/src"
 flet_local_auth = "../../sdk/python/packages/flet-local-auth/src"
 flet_map = "../../sdk/python/packages/flet-map/src"
+flet_notifications = "../../sdk/python/packages/flet-notifications/src"
 flet_permission_handler = "../../sdk/python/packages/flet-permission-handler/src"
 flet_rive = "../../sdk/python/packages/flet-rive/src"
 flet_secure_storage = "../../sdk/python/packages/flet-secure-storage/src"
+flet_shadcn_ui = "../../sdk/python/packages/flet-shadcn-ui/src"
 flet_spinkit = "../../sdk/python/packages/flet-spinkit/src"
 flet_video = "../../sdk/python/packages/flet-video/src"
 flet_web = "../../sdk/python/packages/flet-web/src"

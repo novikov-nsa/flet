@@ -103,3 +103,66 @@ def test_docs_codepoints_cover_every_icon(json_file, codepoints_file):
 
     assert packed.keys() == codepoints.keys()
     assert all(isinstance(value, int) and value > 0 for value in codepoints.values())
+
+
+def test_lucide_packed_value_indexes_the_dart_list():
+    """Same guarantee as above for the Lucide set shipped by flet-shadcn-ui.
+
+    Lucide member names are camelCase, so the Python name is compared after the
+    generator's snake-case conversion rather than a plain `.upper()`.
+    """
+    import flet_shadcn_ui as shad
+
+    package = REPO / "sdk/python/packages/flet-shadcn-ui/src"
+    packed = json.loads(
+        (package / "flet_shadcn_ui/lucide_icons.json").read_text(encoding="utf-8")
+    )
+    dart_names = re.findall(
+        r"^\s*LucideIcons\.(\w+),$",
+        (package / "flutter/flet_shadcn_ui/lib/src/utils/lucide_icons.dart").read_text(
+            encoding="utf-8"
+        ),
+        re.MULTILINE,
+    )
+
+    def python_name(dart_name: str) -> str:
+        name = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", dart_name)
+        return re.sub(r"(?<=[A-Za-z])(?=[0-9])", "_", name).upper()
+
+    assert len(packed) == len(dart_names) == len(shad.LucideIcons)
+    for name, value in packed.items():
+        assert value >> 16 == 3
+        assert python_name(dart_names[value & 0xFFFF]) == name
+    assert isinstance(shad.LucideIcons.HOUSE, ft.IconData)
+    assert packed["HOUSE"] == shad.LucideIcons.HOUSE
+
+
+def test_icons_lookup_by_name():
+    """Icons can be looked up by name, like enum members."""
+    assert ft.Icons["HOME"] is ft.Icons.HOME
+    assert ft.CupertinoIcons["ADD"] is ft.CupertinoIcons.ADD
+    with pytest.raises(KeyError):
+        ft.Icons["NOT_AN_ICON"]
+
+
+def test_icons_membership_by_name_and_value():
+    """`in` accepts an icon name or an icon."""
+    assert "HOME" in ft.Icons
+    assert "NOT_AN_ICON" not in ft.Icons
+    assert ft.Icons.HOME in ft.Icons
+    assert "ADD" in ft.CupertinoIcons
+
+
+def test_icon_lookup_requires_a_published_name():
+    from flet_shadcn_ui import LucideIcons
+
+    for icons, name in [
+        (ft.Icons, "HOME"),
+        (ft.CupertinoIcons, "ADD"),
+        (LucideIcons, "HOUSE"),
+    ]:
+        assert name in icons
+        assert icons[name] is getattr(icons, name)
+        assert "_DUMMY" not in icons
+        with pytest.raises(KeyError):
+            icons["_DUMMY"]
